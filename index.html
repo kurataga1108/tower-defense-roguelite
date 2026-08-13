@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Tower Defense Roguelite v1.16</title>
+    <title>Tower Defense Roguelite v1.17</title>
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&display=swap');
         
@@ -68,7 +68,7 @@
 
     <div id="title-modal" class="modal">
         <h1 style="color:#0ff; text-shadow:0 0 15px #0ff; font-family:'Orbitron', sans-serif; font-size:28px; margin:0 0 5px 0;">TOWER DEFENSE<br>ROGUELITE</h1>
-        <p style="color:#0a0; font-family:monospace; margin-bottom:30px; letter-spacing:2px;">Ver 1.16</p>
+        <p style="color:#0a0; font-family:monospace; margin-bottom:30px; letter-spacing:2px;">Ver 1.17</p>
         <button class="btn" onclick="showPrepScreen()">DEPLOYMENT (出撃準備)</button>
         <button class="btn" onclick="showRankingScreen()">RANKING (ランキング)</button>
     </div>
@@ -289,7 +289,9 @@
         }
 
         function addWeaponToField(weaponId) {
-            const positions = [0.5, 0.35, 0.65, 0.2, 0.8];
+            // ★ 配置位置を前回の1/4の距離（超密集・要塞型）に修正
+            // 0.5(中央)からの距離を1/4にします (例: 0.35 -> 0.4625)
+            const positions = [0.5, 0.4625, 0.5375, 0.425, 0.575];
             const px = canvas.width * positions[activeWeapons.length];
             activeWeapons.push(new Weapon(weaponId, px));
         }
@@ -401,7 +403,8 @@
                         let angle = Math.atan2(target.y - this.y, target.x - this.x);
                         let vx = Math.cos(angle) * 6 * this.parent.bulletSpeed; let vy = Math.sin(angle) * 6 * this.parent.bulletSpeed;
                         bullets.push(new BasicBullet(this.x, this.y, vx, vy, this.parent.damage, this.parent.info.color));
-                        SE.shoot(); this.cooldown = 15;
+                        // ★ BITの発射間隔をさらに1.5倍高速化 (15 -> 10)
+                        SE.shoot(); this.cooldown = 10;
                     }
                 }
             }
@@ -446,6 +449,7 @@
             draw() { 
                 if(this.history.length === 0) return; 
                 ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round'; 
+                // ★ レーザーをさらに極太化 (16 -> 32, 芯6 -> 12)
                 ctx.strokeStyle = this.color; ctx.globalAlpha = 0.6; ctx.lineWidth = 32; 
                 ctx.beginPath(); ctx.moveTo(this.x, this.y); 
                 for(let p of this.history) ctx.lineTo(p.x, p.y); 
@@ -466,50 +470,27 @@
             onHit(enemy) { if(!this.hitEnemies.has(enemy)) { damageEnemy(enemy, this.damage); this.hitEnemies.add(enemy); } } 
         }
         class LightningBullet extends Bullet { constructor(x,y,vx,vy,dmg,col, scale) { super(x,y,vx,vy,dmg,col); this.scale = scale; } onHit(enemy) { let current = enemy; let hitSet = new Set([enemy]); damageEnemy(current, this.damage); if (Math.random() < 0.50) current.paralyzeTimer = 60; for(let i=0; i<4; i++) { let next = getClosestEnemy(current.x, current.y, hitSet); if(next && Math.hypot(next.x - current.x, next.y - current.y) < 117.18 * this.scale) { effects.push(new LightningEffect(current.x, current.y, next.x, next.y)); damageEnemy(next, this.damage * 0.8); if (Math.random() < 0.50) next.paralyzeTimer = 60; hitSet.add(next); current = next; } else break; } this.markedForDeletion = true; } }
+        class BladeBullet extends Bullet { constructor(x,y,vx,vy,dmg,col,scale){ super(x,y,vx,vy,dmg,col); this.state = 'moving'; this.life = 180; this.hitTimer = 0; this.scale = scale * 1.5; this.radius = 15 * this.scale; } update() { if(this.state === 'moving') super.update(); else { this.life--; if(this.hitTimer > 0) this.hitTimer--; if(this.life <= 0) this.markedForDeletion = true; } } draw() { ctx.save(); ctx.translate(this.x, this.y); if(this.state === 'spinning') ctx.rotate(frameCount * 0.5); ctx.scale(this.scale, this.scale); drawGlow(0,0, 20, this.color, 0.2); ctx.strokeStyle = this.color; ctx.lineWidth = 3 / this.scale; ctx.beginPath(); ctx.moveTo(-15, -15); ctx.lineTo(15, 15); ctx.moveTo(15, -15); ctx.lineTo(-15, 15); ctx.stroke(); ctx.restore(); } onHit(enemy) { if(this.state === 'moving') this.state = 'spinning'; if(this.hitTimer <= 0) { damageEnemy(enemy, this.damage); this.hitTimer = 7; } } }
         
-        // ★ ブレードの回転範囲を1.5倍、ヒット頻度を2倍に修正
-        class BladeBullet extends Bullet { 
-            constructor(x,y,vx,vy,dmg,col,scale){ 
-                super(x,y,vx,vy,dmg,col); 
-                this.state = 'moving'; 
-                this.life = 180; 
-                this.hitTimer = 0; 
-                // スケール自体を1.5倍にして見た目と当たり判定を両方拡大
-                this.scale = scale * 1.5; 
-                this.radius = 15 * this.scale; 
-            } 
-            update() { 
-                if(this.state === 'moving') super.update(); 
-                else { 
-                    this.life--; 
-                    if(this.hitTimer > 0) this.hitTimer--; 
-                    if(this.life <= 0) this.markedForDeletion = true; 
+        class ExplosionEffect { 
+            constructor(x, y, radius, damage) { 
+                this.x = x; this.y = y; this.radius = radius; this.damage = damage; 
+                this.life = 15; this.maxLife = 15; this.markedForDeletion = false; 
+                if (this.damage > 0) { 
+                    enemies.forEach(e => { if (Math.hypot(e.x - this.x, e.y - this.y) < this.radius) damageEnemy(e, this.damage, true); }); 
+                    // ★ 爆風でボスの弾をかき消す
+                    enemyBullets.forEach(eb => { 
+                        if (Math.hypot(eb.x - this.x, eb.y - this.y) < this.radius) {
+                            eb.markedForDeletion = true;
+                            floatTexts.push(new FloatingText(eb.x, eb.y, "DEFLECT", '#0f0', 10));
+                        }
+                    });
                 } 
             } 
-            draw() { 
-                ctx.save(); ctx.translate(this.x, this.y); 
-                if(this.state === 'spinning') ctx.rotate(frameCount * 0.5); 
-                ctx.scale(this.scale, this.scale); 
-                drawGlow(0,0, 20, this.color, 0.2); 
-                ctx.strokeStyle = this.color; 
-                ctx.lineWidth = 3 / this.scale; 
-                ctx.beginPath(); 
-                ctx.moveTo(-15, -15); ctx.lineTo(15, 15); 
-                ctx.moveTo(15, -15); ctx.lineTo(-15, 15); 
-                ctx.stroke(); 
-                ctx.restore(); 
-            } 
-            onHit(enemy) { 
-                if(this.state === 'moving') this.state = 'spinning'; 
-                if(this.hitTimer <= 0) { 
-                    damageEnemy(enemy, this.damage); 
-                    // ★ヒット間隔を15から7に半減（＝頻度を約2倍に）
-                    this.hitTimer = 7; 
-                } 
-            } 
+            update() { this.life--; if(this.life <= 0) this.markedForDeletion = true; } 
+            draw() { ctx.globalAlpha = this.life / this.maxLife; ctx.fillStyle = '#f80'; ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI*2); ctx.fill(); ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(this.x, this.y, this.radius*0.6, 0, Math.PI*2); ctx.fill(); ctx.globalAlpha = 1.0; } 
         }
-
-        class ExplosionEffect { constructor(x, y, radius, damage) { this.x = x; this.y = y; this.radius = radius; this.damage = damage; this.life = 15; this.maxLife = 15; this.markedForDeletion = false; if (this.damage > 0) { enemies.forEach(e => { if (Math.hypot(e.x - this.x, e.y - this.y) < this.radius) damageEnemy(e, this.damage, true); }); } } update() { this.life--; if(this.life <= 0) this.markedForDeletion = true; } draw() { ctx.globalAlpha = this.life / this.maxLife; ctx.fillStyle = '#f80'; ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI*2); ctx.fill(); ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(this.x, this.y, this.radius*0.6, 0, Math.PI*2); ctx.fill(); ctx.globalAlpha = 1.0; } }
+        
         class LightningEffect { constructor(x1, y1, x2, y2) { this.x1 = x1; this.y1 = y1; this.x2 = x2; this.y2 = y2; this.life = 10; this.markedForDeletion = false; } update() { this.life--; if(this.life <= 0) this.markedForDeletion = true; } draw() { ctx.strokeStyle = '#ff0'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(this.x1, this.y1); let mx = (this.x1 + this.x2)/2 + (Math.random()-0.5)*30; let my = (this.y1 + this.y2)/2 + (Math.random()-0.5)*30; ctx.lineTo(mx, my); ctx.lineTo(this.x2, this.y2); ctx.stroke(); ctx.strokeStyle='#fff'; ctx.lineWidth=1; ctx.stroke(); } }
 
         class BaseEnemy { 
@@ -547,6 +528,30 @@
                     if (bullet.markedForDeletion || enemy.markedForDeletion) return;
                     let hitDist = enemy.radius + bullet.radius;
                     if (Math.hypot(bullet.x - enemy.x, bullet.y - enemy.y) < hitDist) bullet.onHit(enemy);
+                });
+
+                // ★ プレイヤーの弾とボスの弾（赤い光弾）の相殺判定
+                enemyBullets.forEach(eb => {
+                    if (bullet.markedForDeletion || eb.markedForDeletion) return;
+                    let hitDist = eb.radius + bullet.radius;
+                    if (Math.hypot(bullet.x - eb.x, bullet.y - eb.y) < hitDist) {
+                        eb.markedForDeletion = true; // ボスの弾を破壊
+                        floatTexts.push(new FloatingText(eb.x, eb.y, "DEFLECT", '#0f0', 10)); // 迎撃成功テキスト
+                        
+                        // 武器ごとの貫通/爆発処理
+                        if (bullet instanceof BasicBullet) {
+                            bullet.markedForDeletion = true;
+                        } else if (bullet instanceof ExplosionBullet) {
+                            SE.explosion(); 
+                            effects.push(new ExplosionEffect(bullet.x, bullet.y, 80 * bullet.scale, bullet.damage)); 
+                            bullet.markedForDeletion = true;
+                        } else if (bullet instanceof BladeBullet) {
+                            if (bullet.state === 'moving') bullet.state = 'spinning';
+                        } else if (bullet instanceof LightningBullet) {
+                            bullet.markedForDeletion = true;
+                        }
+                        // ※レーザーは貫通するためそのまま飛び続ける
+                    }
                 });
             });
         }
