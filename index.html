@@ -11,8 +11,8 @@
             background-color: #111;
             color: #fff;
             font-family: 'Helvetica Neue', Arial, sans-serif;
-            overflow: hidden; /* スクロール禁止 */
-            touch-action: none; /* スワイプなどのブラウザ標準動作を禁止 */
+            overflow: hidden;
+            touch-action: none;
         }
         canvas {
             display: block;
@@ -24,7 +24,7 @@
             left: 0;
             width: 100%;
             height: 100%;
-            pointer-events: none; /* UIの隙間からキャンバスを触れるように */
+            pointer-events: none;
             display: flex;
             flex-direction: column;
             justify-content: space-between;
@@ -36,12 +36,11 @@
             background: rgba(0, 0, 0, 0.5);
         }
         .bottom-bar {
-            height: 15vh; /* 画面下部15%を防衛ラインに */
+            height: 15vh;
             border-top: 2px solid #0ff;
             background: rgba(0, 255, 255, 0.1);
             position: relative;
         }
-        /* プログレスバー */
         .bar-container {
             width: 100px;
             height: 10px;
@@ -53,7 +52,7 @@
         #hp-bar { width: 100%; height: 100%; background: #f00; }
         #exp-bar { width: 0%; height: 100%; background: #ff0; }
         
-        /* ポップアップ画面（レベルアップ・ゲームオーバー） */
+        /* モーダル共通 */
         .modal {
             position: absolute;
             top: 50%;
@@ -64,13 +63,16 @@
             padding: 20px;
             border-radius: 10px;
             text-align: center;
-            pointer-events: auto; /* ボタンを押せるように */
+            pointer-events: auto;
+            width: 85%;
+            max-width: 350px;
+            max-height: 90vh;
+            overflow-y: auto;
+            box-sizing: border-box;
             display: none;
-            width: 80%;
-            max-width: 300px;
         }
-        .modal h2 { margin-top: 0; color: #0ff; }
-        .choice-btn {
+        .modal h2 { margin-top: 0; color: #0ff; font-size: 20px; }
+        .btn {
             display: block;
             width: 100%;
             padding: 15px;
@@ -83,14 +85,61 @@
             cursor: pointer;
             transition: background 0.2s;
         }
-        .choice-btn:active { background: #0ff; color: #000; }
+        .btn:active:not(:disabled) { background: #0ff; color: #000; }
+        .btn:disabled { border-color: #555; color: #555; cursor: not-allowed; }
+
+        /* 出撃準備画面専用 */
+        .deck-slots {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 15px;
+            background: #000;
+            padding: 10px;
+            border-radius: 5px;
+        }
+        .slot {
+            width: 45px;
+            height: 45px;
+            border: 1px dashed #555;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 10px;
+            color: #777;
+            border-radius: 5px;
+        }
+        .weapon-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+        .weapon-card {
+            border: 1px solid #444;
+            padding: 10px;
+            border-radius: 5px;
+            cursor: pointer;
+            text-align: left;
+            font-size: 12px;
+        }
+        .weapon-card.selected {
+            border-color: #0ff;
+            background: rgba(0, 255, 255, 0.15);
+        }
+        .w-color-box {
+            display: inline-block;
+            width: 12px;
+            height: 12px;
+            margin-right: 5px;
+        }
+        .w-name { font-weight: bold; font-size: 14px; margin-bottom: 5px; }
     </style>
 </head>
 <body>
 
     <canvas id="gameCanvas"></canvas>
 
-    <div id="ui-layer">
+    <div id="ui-layer" style="display:none;">
         <div class="top-bar">
             <div>
                 <div>HP: <span id="hp-text">100</span>/100</div>
@@ -104,6 +153,18 @@
         <div class="bottom-bar"></div>
     </div>
 
+    <!-- 出撃準備（編成）画面 -->
+    <div id="prep-modal" class="modal" style="display:block;">
+        <h2>出撃準備（5つ選択）</h2>
+        <div class="deck-slots" id="deck-slots">
+            <!-- JSでスロットを生成 -->
+        </div>
+        <div class="weapon-grid" id="weapon-grid">
+            <!-- JSで武器リストを生成 -->
+        </div>
+        <button id="start-btn" class="btn" disabled onclick="startGame()">出撃 (0/5)</button>
+    </div>
+
     <!-- レベルアップ画面 -->
     <div id="levelup-modal" class="modal">
         <h2>LEVEL UP!</h2>
@@ -114,53 +175,141 @@
     <div id="gameover-modal" class="modal">
         <h2 style="color:#f00;">GAME OVER</h2>
         <p>生存時間: <span id="result-time">0</span>秒</p>
-        <button class="choice-btn" onclick="location.reload()">再挑戦</button>
+        <button class="btn" onclick="location.reload()">再編成へ戻る</button>
     </div>
 
     <script>
-        // --- 1. 初期設定 ---
         const canvas = document.getElementById('gameCanvas');
         const ctx = canvas.getContext('2d');
         canvas.width = window.innerWidth;
         canvas.height = window.innerHeight;
 
-        // ゲームの状態管理
-        let gameState = 'playing'; // 'playing', 'levelup', 'gameover'
-        let frameCount = 0;
-        let playTime = 0;
-
-        // プレイヤーのステータス
-        let player = {
-            hp: 100,
-            maxHp: 100,
-            exp: 0,
-            maxExp: 10,
-            level: 1,
-            baseY: canvas.height * 0.85 // 画面下部15%が防衛ライン
+        // --- データ定義 ---
+        const WEAPON_DICT = {
+            'basic':     { name: "基本砲台", color: "#0ff", desc: "単発の弾を撃つ基本兵装" },
+            'explosion': { name: "爆発弾",   color: "#f80", desc: "着弾で爆発する高火力弾" },
+            'laser':     { name: "レーザー", color: "#0f0", desc: "敵を貫通するレーザー" },
+            'lightning': { name: "雷撃",     color: "#ff0", desc: "敵に連鎖する電撃" },
+            'blade':     { name: "ブレード", color: "#aaa", desc: "回転して切り刻む刃" },
+            'option':    { name: "オプション", color: "#f0f", desc: "自律して攻撃する機体" }
         };
 
-        // 配列管理
-        let enemies = [];
-        let bullets = [];
-        let activeWeapons = [];
-
-        // --- 2. クラス定義 ---
+        let gameState = 'preparation'; // 'preparation', 'playing', 'levelup', 'gameover'
+        let selectedDeck = []; // 選択した武器IDの配列(最大5)
         
-        // 武器クラス（拠点に配置される）
-        class Weapon {
-            constructor(x) {
-                this.x = x;
-                this.y = player.baseY + 20; // 防衛ラインの中に配置
-                this.damage = 10;
-                this.fireRate = 60; // 何フレームに1回撃つか
-                this.cooldown = 0;
-                this.range = 300; // 索敵範囲
-                this.level = 1;
+        let frameCount = 0;
+        let playTime = 0;
+        let player, enemies, bullets, activeWeapons;
+
+        // --- 画面初期化（編成） ---
+        function initPrepScreen() {
+            const grid = document.getElementById('weapon-grid');
+            grid.innerHTML = '';
+            
+            Object.keys(WEAPON_DICT).forEach(id => {
+                const w = WEAPON_DICT[id];
+                const card = document.createElement('div');
+                card.className = 'weapon-card';
+                card.id = `card-${id}`;
+                card.innerHTML = `
+                    <div class="w-name"><span class="w-color-box" style="background:${w.color}"></span>${w.name}</div>
+                    <div>${w.desc}</div>
+                `;
+                card.onclick = () => toggleWeaponSelection(id);
+                grid.appendChild(card);
+            });
+            updateDeckUI();
+        }
+
+        function toggleWeaponSelection(id) {
+            const index = selectedDeck.indexOf(id);
+            if (index > -1) {
+                selectedDeck.splice(index, 1); // 選択解除
+            } else {
+                if (selectedDeck.length < 5) selectedDeck.push(id); // 選択
+            }
+            updateDeckUI();
+        }
+
+        function updateDeckUI() {
+            // リストの見た目更新
+            Object.keys(WEAPON_DICT).forEach(id => {
+                const card = document.getElementById(`card-${id}`);
+                if (selectedDeck.includes(id)) card.classList.add('selected');
+                else card.classList.remove('selected');
+            });
+
+            // スロットの見た目更新
+            const slotsContainer = document.getElementById('deck-slots');
+            slotsContainer.innerHTML = '';
+            for (let i = 0; i < 5; i++) {
+                const slot = document.createElement('div');
+                slot.className = 'slot';
+                if (i < selectedDeck.length) {
+                    const w = WEAPON_DICT[selectedDeck[i]];
+                    slot.style.border = `2px solid ${w.color}`;
+                    slot.innerHTML = `<span style="color:${w.color}; font-weight:bold;">${w.name.substring(0,2)}</span>`;
+                } else {
+                    slot.innerText = `枠${i+1}`;
+                }
+                slotsContainer.appendChild(slot);
             }
 
+            // 出撃ボタンの状態更新
+            const btn = document.getElementById('start-btn');
+            btn.innerText = `出撃 (${selectedDeck.length}/5)`;
+            btn.disabled = selectedDeck.length !== 5;
+        }
+
+        // --- ゲーム開始処理 ---
+        function startGame() {
+            document.getElementById('prep-modal').style.display = 'none';
+            document.getElementById('ui-layer').style.display = 'flex';
+            
+            // パラメータ初期化
+            player = { hp: 100, maxHp: 100, exp: 0, maxExp: 10, level: 1, baseY: canvas.height * 0.85 };
+            enemies = [];
+            bullets = [];
+            activeWeapons = [];
+            frameCount = 0;
+            playTime = 0;
+            gameState = 'playing';
+
+            // デッキの1つ目の武器を初期配置（画面中央）
+            addWeaponToField(selectedDeck[0]);
+
+            // UI更新
+            document.getElementById('hp-text').innerText = player.hp;
+            document.getElementById('level-text').innerText = player.level;
+            document.getElementById('exp-bar').style.width = '0%';
+            document.getElementById('hp-bar').style.width = '100%';
+
+            animate();
+        }
+
+        // 武器をフィールドに配置する関数
+        function addWeaponToField(weaponId) {
+            // 配置位置の割合（最大5個）
+            const positions = [0.5, 0.25, 0.75, 0.1, 0.9];
+            const px = canvas.width * positions[activeWeapons.length];
+            activeWeapons.push(new Weapon(weaponId, px));
+        }
+
+        // --- クラス定義 ---
+        class Weapon {
+            constructor(typeId, x) {
+                this.typeId = typeId;
+                this.info = WEAPON_DICT[typeId];
+                this.x = x;
+                this.y = player.baseY + 20;
+                this.damage = 10;
+                this.fireRate = 60;
+                this.cooldown = 0;
+                this.range = 300;
+                this.level = 1;
+            }
             update() {
                 if (this.cooldown > 0) this.cooldown--;
-                
                 if (this.cooldown === 0) {
                     let target = this.findTarget();
                     if (target) {
@@ -169,193 +318,185 @@
                     }
                 }
             }
-
             draw() {
-                ctx.fillStyle = '#0ff';
-                ctx.fillRect(this.x - 10, this.y - 10, 20, 20); // 砲台を図形で表現
+                // 武器の色と形で描画（現在は全て四角）
+                ctx.fillStyle = this.info.color;
+                ctx.fillRect(this.x - 10, this.y - 10, 20, 20);
+                
+                // レベル表記
+                ctx.fillStyle = '#fff';
+                ctx.font = '10px Arial';
+                ctx.fillText(`Lv${this.level}`, this.x - 8, this.y + 20);
             }
-
             findTarget() {
-                // 最も近い敵を探す
                 let closest = null;
                 let minDist = this.range;
                 for (let enemy of enemies) {
                     let dist = Math.hypot(enemy.x - this.x, enemy.y - this.y);
-                    if (dist < minDist) {
-                        minDist = dist;
-                        closest = enemy;
-                    }
+                    if (dist < minDist) { minDist = dist; closest = enemy; }
                 }
                 return closest;
             }
-
             shoot(target) {
-                // 敵に向かって弾を発射
+                // ※全武器、現在は「単発弾」として仮実装
                 let angle = Math.atan2(target.y - this.y, target.x - this.x);
                 let speed = 7;
-                bullets.push(new Bullet(this.x, this.y, Math.cos(angle) * speed, Math.sin(angle) * speed, this.damage));
+                bullets.push(new Bullet(this.x, this.y, Math.cos(angle) * speed, Math.sin(angle) * speed, this.damage, this.info.color));
             }
         }
 
-        // 弾クラス
         class Bullet {
-            constructor(x, y, vx, vy, damage) {
-                this.x = x;
-                this.y = y;
-                this.vx = vx;
-                this.vy = vy;
-                this.damage = damage;
-                this.radius = 4;
-                this.markedForDeletion = false;
+            constructor(x, y, vx, vy, damage, color) {
+                this.x = x; this.y = y; this.vx = vx; this.vy = vy;
+                this.damage = damage; this.color = color;
+                this.radius = 4; this.markedForDeletion = false;
             }
             update() {
-                this.x += this.vx;
-                this.y += this.vy;
-                // 画面外に出たら消す
-                if (this.x < 0 || this.x > canvas.width || this.y < 0 || this.y > canvas.height) {
-                    this.markedForDeletion = true;
-                }
+                this.x += this.vx; this.y += this.vy;
+                if (this.x < 0 || this.x > canvas.width || this.y < 0 || this.y > canvas.height) this.markedForDeletion = true;
             }
             draw() {
                 ctx.beginPath();
                 ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
-                ctx.fillStyle = '#fff';
+                ctx.fillStyle = this.color;
                 ctx.fill();
             }
         }
 
-        // 敵クラス
         class Enemy {
             constructor() {
-                this.x = Math.random() * (canvas.width - 40) + 20; // 横幅ランダム
-                this.y = -20; // 画面上部から
-                this.hp = 20 + (player.level * 5); // レベルに応じてHP増加
+                this.x = Math.random() * (canvas.width - 40) + 20;
+                this.y = -20;
+                this.hp = 20 + (player.level * 5);
                 this.speed = 1 + Math.random() * 0.5;
-                this.width = 20;
-                this.height = 20;
+                this.width = 20; this.height = 20;
                 this.markedForDeletion = false;
             }
             update() {
                 this.y += this.speed;
-                // 防衛ラインに到達
                 if (this.y + this.height > player.baseY) {
                     this.markedForDeletion = true;
                     takeDamage(10);
                 }
             }
             draw() {
-                ctx.fillStyle = '#f0f'; // ネオンピンクの四角形
+                ctx.fillStyle = '#f0f';
                 ctx.fillRect(this.x - this.width/2, this.y - this.height/2, this.width, this.height);
             }
         }
 
-        // --- 3. システム処理 ---
-
-        // 初期武器を中央に配置
-        activeWeapons.push(new Weapon(canvas.width / 2));
-
+        // --- システム処理 ---
         function takeDamage(amount) {
             player.hp -= amount;
             document.getElementById('hp-text').innerText = Math.max(0, player.hp);
             document.getElementById('hp-bar').style.width = Math.max(0, (player.hp / player.maxHp) * 100) + '%';
-            if (player.hp <= 0 && gameState === 'playing') {
-                gameOver();
-            }
+            if (player.hp <= 0 && gameState === 'playing') gameOver();
         }
 
         function addExp(amount) {
             player.exp += amount;
             if (player.exp >= player.maxExp) {
-                // レベルアップ処理へ
                 player.exp -= player.maxExp;
                 player.level++;
-                player.maxExp = Math.floor(player.maxExp * 1.5); // 次の必要経験値を増やす
-                
+                player.maxExp = Math.floor(player.maxExp * 1.5);
                 document.getElementById('level-text').innerText = player.level;
                 triggerLevelUp();
             }
             document.getElementById('exp-bar').style.width = (player.exp / player.maxExp * 100) + '%';
         }
 
-        // 衝突判定（弾と敵）
         function checkCollisions() {
             bullets.forEach(bullet => {
                 enemies.forEach(enemy => {
                     if (bullet.markedForDeletion || enemy.markedForDeletion) return;
-                    
-                    // 簡単な円と矩形の当たり判定
                     if (bullet.x > enemy.x - enemy.width/2 && bullet.x < enemy.x + enemy.width/2 &&
                         bullet.y > enemy.y - enemy.height/2 && bullet.y < enemy.y + enemy.height/2) {
                         
                         enemy.hp -= bullet.damage;
                         bullet.markedForDeletion = true;
-                        
                         if (enemy.hp <= 0) {
                             enemy.markedForDeletion = true;
-                            addExp(5); // 経験値獲得
+                            addExp(5);
                         }
                     }
                 });
             });
         }
 
-        // --- 4. UI・進行管理 ---
-
+        // --- レベルアップ時のランダム3択生成 ---
         function triggerLevelUp() {
             gameState = 'levelup';
             const modal = document.getElementById('levelup-modal');
             const container = document.getElementById('choices-container');
-            container.innerHTML = ''; // 選択肢をクリア
+            container.innerHTML = '';
 
-            // ランダムな3択を生成（プロトタイプ用の簡単なもの）
-            const options = [
-                { text: "武器を追加（横に配置）", action: () => { activeWeapons.push(new Weapon(Math.random() * canvas.width)); } },
-                { text: "全武器のダメージ+5", action: () => { activeWeapons.forEach(w => w.damage += 5); } },
-                { text: "全武器の連射速度UP", action: () => { activeWeapons.forEach(w => w.fireRate = Math.max(10, w.fireRate - 10)); } },
-                { text: "拠点のHPを30回復", action: () => { player.hp = Math.min(player.maxHp, player.hp + 30); document.getElementById('hp-text').innerText = player.hp; } }
-            ];
+            let pool = [];
 
-            // シャッフルして3つ選ぶ
-            options.sort(() => 0.5 - Math.random());
-            for (let i = 0; i < 3; i++) {
+            // 1. 未配置の武器をアンロックする選択肢
+            const activeIds = activeWeapons.map(w => w.typeId);
+            selectedDeck.forEach(id => {
+                if (!activeIds.includes(id)) {
+                    pool.push({
+                        text: `【新規設置】<br>${WEAPON_DICT[id].name}`,
+                        action: () => addWeaponToField(id)
+                    });
+                }
+            });
+
+            // 2. 配置済みの武器を強化する選択肢
+            activeWeapons.forEach(w => {
+                pool.push({
+                    text: `【強化】${w.info.name} Lv${w.level + 1}<br>ダメージUP`,
+                    action: () => { w.level++; w.damage += 10; }
+                });
+                pool.push({
+                    text: `【強化】${w.info.name} Lv${w.level + 1}<br>連射速度UP`,
+                    action: () => { w.level++; w.fireRate = Math.max(10, w.fireRate - 10); }
+                });
+            });
+
+            // 3. 拠点回復の選択肢（常に混ざる可能性あり）
+            pool.push({
+                text: `【回復】<br>拠点HPを30回復`,
+                action: () => { player.hp = Math.min(player.maxHp, player.hp + 30); document.getElementById('hp-text').innerText = player.hp; }
+            });
+
+            // シャッフルして最大3つ抽出
+            pool.sort(() => 0.5 - Math.random());
+            const choices = pool.slice(0, 3);
+
+            choices.forEach(choice => {
                 let btn = document.createElement('button');
-                btn.className = 'choice-btn';
-                btn.innerText = options[i].text;
+                btn.className = 'btn';
+                btn.innerHTML = choice.text;
                 btn.onclick = () => {
-                    options[i].action();
+                    choice.action();
                     modal.style.display = 'none';
                     gameState = 'playing';
                     animate(); // ループ再開
                 };
                 container.appendChild(btn);
-            }
+            });
             modal.style.display = 'block';
         }
 
         function gameOver() {
             gameState = 'gameover';
-            document.getElementById('result-time').innerText = Math.floor(playTime / 60); // フレームから秒へ
+            document.getElementById('result-time').innerText = Math.floor(playTime / 60);
             document.getElementById('gameover-modal').style.display = 'block';
         }
 
-        // --- 5. メインループ ---
-
+        // --- メインループ ---
         function update() {
             frameCount++;
             playTime++;
 
-            // 敵の出現（時間経過で出現間隔が短くなる）
-            let spawnRate = Math.max(20, 100 - player.level * 5);
-            if (frameCount % spawnRate === 0) {
-                enemies.push(new Enemy());
-            }
+            let spawnRate = Math.max(15, 100 - player.level * 4);
+            if (frameCount % spawnRate === 0) enemies.push(new Enemy());
 
-            // 更新と削除
             activeWeapons.forEach(weapon => weapon.update());
-            
             bullets.forEach(bullet => bullet.update());
             bullets = bullets.filter(bullet => !bullet.markedForDeletion);
-            
             enemies.forEach(enemy => enemy.update());
             enemies = enemies.filter(enemy => !enemy.markedForDeletion);
 
@@ -363,11 +504,8 @@
         }
 
         function draw() {
-            // 背景クリア
             ctx.fillStyle = '#111';
             ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-            // 描画
             activeWeapons.forEach(weapon => weapon.draw());
             bullets.forEach(bullet => bullet.draw());
             enemies.forEach(enemy => enemy.draw());
@@ -381,15 +519,14 @@
             }
         }
 
-        // 画面サイズ変更対応
         window.addEventListener('resize', () => {
             canvas.width = window.innerWidth;
             canvas.height = window.innerHeight;
-            player.baseY = canvas.height * 0.85;
+            if (player) player.baseY = canvas.height * 0.85;
         });
 
-        // ゲーム開始
-        animate();
+        // アプリ起動
+        initPrepScreen();
 
     </script>
 </body>
