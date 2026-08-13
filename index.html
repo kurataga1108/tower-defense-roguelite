@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Tower Defense Roguelite v1.19</title>
+    <title>Tower Defense Roguelite v1.20</title>
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&display=swap');
         
@@ -68,7 +68,7 @@
 
     <div id="title-modal" class="modal">
         <h1 style="color:#0ff; text-shadow:0 0 15px #0ff; font-family:'Orbitron', sans-serif; font-size:28px; margin:0 0 5px 0;">TOWER DEFENSE<br>ROGUELITE</h1>
-        <p style="color:#0a0; font-family:monospace; margin-bottom:30px; letter-spacing:2px;">Ver 1.19</p>
+        <p style="color:#0a0; font-family:monospace; margin-bottom:30px; letter-spacing:2px;">Ver 1.20</p>
         <button class="btn" onclick="showPrepScreen()">DEPLOYMENT (出撃準備)</button>
         <button class="btn" onclick="showRankingScreen()">RANKING (ランキング)</button>
     </div>
@@ -208,7 +208,7 @@
         const WEAPON_DICT = {
             'basic':     { name: "CANNON", color: "#0ff", desc: "単発/連射/弾数増加/貫通" },
             'explosion': { name: "BLAST",  color: "#f80", desc: "高威力/範囲爆発" },
-            'laser':     { name: "LASER",  color: "#0f0", desc: "貫通/壁反射/多重ロック" },
+            'laser':     { name: "LASER",  color: "#0f0", desc: "貫通/壁反射/持続照射" }, // ★ 照射にテキスト変更
             'lightning': { name: "SHOCK",  color: "#ff0", desc: "連鎖/確定でマヒ" }, 
             'blade':     { name: "BLADE",  color: "#aaa", desc: "滞空回転/継続ダメージ" },
             'option':    { name: "BIT",    color: "#f0f", desc: "自律遊撃ユニット" }
@@ -300,12 +300,7 @@
             let color = isCritical ? '#ff0' : '#fff'; let size = isCritical ? 20 : 14;
             if (amount > 0) floatTexts.push(new FloatingText(enemy.x, enemy.y, Math.floor(amount), color, size));
             SE.hit();
-            if (enemy.hp <= 0) { 
-                enemy.markedForDeletion = true; 
-                if(enemy.onDeath) enemy.onDeath(); 
-                // ボス以外はここで経験値を獲得
-                addExp(enemy.expReward || 0); 
-            }
+            if (enemy.hp <= 0) { enemy.markedForDeletion = true; if(enemy.onDeath) enemy.onDeath(); addExp(enemy.expReward || 0); }
         }
 
         function getClosestEnemy(x, y, ignoreSet = new Set()) {
@@ -340,7 +335,8 @@
                 
                 if(typeId === 'basic') { this.fireRate = 20; this.damage = 15; }
                 if(typeId === 'explosion') { this.fireRate = 90; this.damage = 30; }
-                if(typeId === 'laser') { this.fireRate = 60; this.damage = 10; }
+                // ★ レーザーの発射頻度を2秒に1回（120フレーム）に設定
+                if(typeId === 'laser') { this.fireRate = 120; this.damage = 10; }
                 if(typeId === 'lightning') { this.fireRate = 60; this.damage = 8; }
                 if(typeId === 'blade') { this.fireRate = 120; this.damage = 5; }
                 if(typeId === 'option') { this.fireRate = 9999; this.damage = 8; options.push(new OptionUnit(this, 0)); }
@@ -417,12 +413,18 @@
             }
         }
 
+        // ★ ボスの弾に耐久値（HP）を追加
         class EnemyBullet {
-            constructor(x, y, targetWeapon) {
+            constructor(x, y, targetWeapon, spawnCount) {
                 this.x = x; this.y = y; this.target = targetWeapon;
                 let angle = Math.atan2(targetWeapon.y - y, targetWeapon.x - x);
                 this.vx = Math.cos(angle) * 6; this.vy = Math.sin(angle) * 6;
-                this.radius = 6; this.markedForDeletion = false;
+                this.radius = 6 + spawnCount; // サイズも少しずつ大きく
+                this.markedForDeletion = false;
+                
+                // ★ ボス出現ごとに耐久値が上がり、破壊し辛くなる
+                this.maxHp = 50 + spawnCount * 100;
+                this.hp = this.maxHp;
             }
             update() {
                 this.x += this.vx; this.y += this.vy;
@@ -431,7 +433,15 @@
                     effects.push(new ExplosionEffect(this.x, this.y, 25, 0)); this.markedForDeletion = true;
                 }
             }
-            draw() { drawGlow(this.x, this.y, 15, '#f00', 0.8); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI*2); ctx.fill(); ctx.fillStyle = '#f00'; ctx.beginPath(); ctx.arc(this.x, this.y, this.radius*0.6, 0, Math.PI*2); ctx.fill(); }
+            draw() { 
+                drawGlow(this.x, this.y, 15 + this.radius, '#f00', 0.8); 
+                ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI*2); ctx.fill(); 
+                ctx.fillStyle = '#f00'; ctx.beginPath(); ctx.arc(this.x, this.y, this.radius*0.6, 0, Math.PI*2); ctx.fill(); 
+                // HPバーを描画
+                let hpRatio = Math.max(0, this.hp / this.maxHp);
+                ctx.fillStyle = '#0f0';
+                ctx.fillRect(this.x - 10, this.y - this.radius - 8, 20 * hpRatio, 3);
+            }
         }
 
         class Bullet { constructor(x, y, vx, vy, damage, color) { this.x = x; this.y = y; this.vx = vx; this.vy = vy; this.damage = damage; this.color = color; this.radius = 4; this.markedForDeletion = false; } update() { this.x += this.vx; this.y += this.vy; if (this.x < 0 || this.x > canvas.width || this.y < 0 || this.y > canvas.height) this.markedForDeletion = true; } draw() { drawGlow(this.x, this.y, this.radius*2, this.color, 0.4); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2); ctx.fill(); } onHit(enemy) {} }
@@ -443,33 +453,48 @@
 
         class ExplosionBullet extends Bullet { constructor(x,y,vx,vy,dmg,col, scale){ super(x,y,vx,vy,dmg,col); this.scale = scale; this.radius = 6; } onHit(enemy) { SE.explosion(); effects.push(new ExplosionEffect(this.x, this.y, 80 * this.scale, this.damage)); this.markedForDeletion = true; } }
         
+        // ★ レーザーを持続照射型に変更
         class LaserBullet extends Bullet { 
             constructor(x, y, vx, vy, dmg, col) { 
                 super(x, y, vx, vy, dmg, col); this.bounces = 3; 
                 this.hitEnemies = new Map(); 
-                this.history = []; this.historyLength = 240; 
+                this.history = []; this.historyLength = 60; 
+                this.life = 60; // ★ 1秒間持続
+                this.isMoving = true;
             } 
             update() { 
-                this.history.unshift({x: this.x, y: this.y}); if (this.history.length > this.historyLength) this.history.pop(); 
-                this.x += this.vx; this.y += this.vy; 
-                if (this.x < 0 || this.x > canvas.width) { this.vx *= -1; this.bounces--; this.hitEnemies.clear(); } 
-                if (this.y < 0) { this.vy *= -1; this.bounces--; this.hitEnemies.clear(); } 
-                if (this.bounces < 0 || this.y > canvas.height) this.markedForDeletion = true; 
+                this.life--;
+                if (this.life <= 0) { this.markedForDeletion = true; return; }
+                
+                // 弾の先頭が動いている間だけ履歴を更新する（照射中は画面に残り続ける）
+                if (this.isMoving) {
+                    this.history.unshift({x: this.x, y: this.y}); 
+                    if (this.history.length > this.historyLength) this.history.pop(); 
+                    this.x += this.vx; this.y += this.vy; 
+                    if (this.x < 0 || this.x > canvas.width) { this.vx *= -1; this.bounces--; this.hitEnemies.clear(); } 
+                    if (this.y < 0) { this.vy *= -1; this.bounces--; this.hitEnemies.clear(); } 
+                    if (this.bounces < 0 || this.y > canvas.height) { this.isMoving = false; }
+                }
             } 
             draw() { 
                 if(this.history.length === 0) return; 
                 ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round'; 
-                ctx.strokeStyle = this.color; ctx.globalAlpha = 0.6; ctx.lineWidth = 32; 
-                ctx.beginPath(); ctx.moveTo(this.x, this.y); for(let p of this.history) ctx.lineTo(p.x, p.y); ctx.stroke(); 
-                ctx.strokeStyle = '#fff'; ctx.globalAlpha = 1.0; ctx.lineWidth = 12; 
-                ctx.beginPath(); ctx.moveTo(this.x, this.y); for(let p of this.history) ctx.lineTo(p.x, p.y); ctx.stroke(); 
-                ctx.strokeStyle = '#fff'; ctx.globalAlpha = 0.8; ctx.lineWidth = 4;
-                ctx.beginPath(); ctx.moveTo(this.x, this.y);
+                ctx.strokeStyle = this.color; ctx.globalAlpha = 0.6 * (this.life / 60); ctx.lineWidth = 32; 
+                ctx.beginPath(); ctx.moveTo(this.history[0].x, this.history[0].y); 
+                for(let p of this.history) ctx.lineTo(p.x, p.y); 
+                ctx.stroke(); 
+                ctx.strokeStyle = '#fff'; ctx.globalAlpha = 1.0 * (this.life / 60); ctx.lineWidth = 12; 
+                ctx.beginPath(); ctx.moveTo(this.history[0].x, this.history[0].y); 
+                for(let p of this.history) ctx.lineTo(p.x, p.y); 
+                ctx.stroke(); 
+                ctx.strokeStyle = '#fff'; ctx.globalAlpha = 0.8 * (this.life / 60); ctx.lineWidth = 4;
+                ctx.beginPath(); ctx.moveTo(this.history[0].x, this.history[0].y);
                 for(let i = 0; i < this.history.length; i += 2) { 
                     let p = this.history[i]; let jitterX = (Math.random() - 0.5) * 30; let jitterY = (Math.random() - 0.5) * 30;
                     ctx.lineTo(p.x + jitterX, p.y + jitterY);
                 }
-                ctx.stroke(); ctx.restore(); 
+                ctx.stroke();
+                ctx.restore(); 
             } 
             onHit(enemy) { 
                 let lastHit = this.hitEnemies.get(enemy) || -999;
@@ -477,22 +502,7 @@
             } 
         }
         
-        class LightningBullet extends Bullet { 
-            constructor(x,y,vx,vy,dmg,col, scale) { super(x,y,vx,vy,dmg,col); this.scale = scale; } 
-            onHit(enemy) { 
-                let current = enemy; let hitSet = new Set([enemy]); damageEnemy(current, this.damage); 
-                current.paralyzeTimer = 60; 
-                for(let i=0; i<4; i++) { 
-                    let next = getClosestEnemy(current.x, current.y, hitSet); 
-                    if(next && Math.hypot(next.x - current.x, next.y - current.y) < 117.18 * this.scale) { 
-                        effects.push(new LightningEffect(current.x, current.y, next.x, next.y)); 
-                        damageEnemy(next, this.damage * 0.8); 
-                        next.paralyzeTimer = 60; hitSet.add(next); current = next; 
-                    } else break; 
-                } 
-                this.markedForDeletion = true; 
-            } 
-        }
+        class LightningBullet extends Bullet { constructor(x,y,vx,vy,dmg,col, scale) { super(x,y,vx,vy,dmg,col); this.scale = scale; } onHit(enemy) { let current = enemy; let hitSet = new Set([enemy]); damageEnemy(current, this.damage); current.paralyzeTimer = 60; for(let i=0; i<4; i++) { let next = getClosestEnemy(current.x, current.y, hitSet); if(next && Math.hypot(next.x - current.x, next.y - current.y) < 117.18 * this.scale) { effects.push(new LightningEffect(current.x, current.y, next.x, next.y)); damageEnemy(next, this.damage * 0.8); next.paralyzeTimer = 60; hitSet.add(next); current = next; } else break; } this.markedForDeletion = true; } }
         class BladeBullet extends Bullet { constructor(x,y,vx,vy,dmg,col,scale){ super(x,y,vx,vy,dmg,col); this.state = 'moving'; this.life = 180; this.hitTimer = 0; this.scale = scale * 1.5; this.radius = 15 * this.scale; } update() { if(this.state === 'moving') super.update(); else { this.life--; if(this.hitTimer > 0) this.hitTimer--; if(this.life <= 0) this.markedForDeletion = true; } } draw() { ctx.save(); ctx.translate(this.x, this.y); if(this.state === 'spinning') ctx.rotate(frameCount * 0.5); ctx.scale(this.scale, this.scale); drawGlow(0,0, 20, this.color, 0.2); ctx.strokeStyle = this.color; ctx.lineWidth = 3 / this.scale; ctx.beginPath(); ctx.moveTo(-15, -15); ctx.lineTo(15, 15); ctx.moveTo(15, -15); ctx.lineTo(-15, 15); ctx.stroke(); ctx.restore(); } onHit(enemy) { if(this.state === 'moving') this.state = 'spinning'; if(this.hitTimer <= 0) { damageEnemy(enemy, this.damage); this.hitTimer = 7; } } }
         
         class ExplosionEffect { 
@@ -501,18 +511,12 @@
                 this.life = 15; this.maxLife = 15; this.markedForDeletion = false; 
                 if (this.damage > 0) { 
                     enemies.forEach(e => { if (Math.hypot(e.x - this.x, e.y - this.y) < this.radius) damageEnemy(e, this.damage, true); }); 
-                    enemyBullets.forEach(eb => { 
-                        if (Math.hypot(eb.x - this.x, eb.y - this.y) < this.radius) {
-                            eb.markedForDeletion = true; floatTexts.push(new FloatingText(eb.x, eb.y, "DEFLECT", '#0f0', 10));
-                        }
-                    });
                 } 
             } 
             update() { this.life--; if(this.life <= 0) this.markedForDeletion = true; } 
             draw() { ctx.globalAlpha = this.life / this.maxLife; ctx.fillStyle = '#f80'; ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI*2); ctx.fill(); ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(this.x, this.y, this.radius*0.6, 0, Math.PI*2); ctx.fill(); ctx.globalAlpha = 1.0; } 
         }
 
-        // ★ ボス撃破時のド派手な連続爆発エフェクト
         class BossExplosionEffect {
             constructor(x, y) {
                 this.x = x; this.y = y;
@@ -567,17 +571,16 @@
         class ZigzagEnemy extends BaseEnemy { constructor() { super(25 + player.level * 4, 0.8 + Math.random()*0.5, 14, '#fd0', 8); } moveLogic() { this.baseX += this.vx; this.baseY += this.vy; this.x = this.baseX + Math.cos(frameCount * 0.05) * 40; this.y = this.baseY; } drawShape() { ctx.beginPath(); ctx.moveTo(this.x, this.y - this.radius); ctx.lineTo(this.x + this.radius, this.y); ctx.lineTo(this.x, this.y + this.radius); ctx.lineTo(this.x - this.radius, this.y); ctx.fill(); } onDeath() { enemies.push(new MiniEnemy(this.x, this.y, -15)); enemies.push(new MiniEnemy(this.x, this.y, 15)); } }
         class MiniEnemy extends BaseEnemy { constructor(x, y, offset) { super(5 + player.level, 2.5, 6, '#ffa', 2); this.x = x + offset; this.y = y; let targetX = (canvas.width / 2) + (Math.random() * 80 - 40); let targetY = player.baseY; let angle = Math.atan2(targetY - this.y, targetX - this.x); this.vx = Math.cos(angle) * this.speed; this.vy = Math.sin(angle) * this.speed; } drawShape() { ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI*2); ctx.fill(); } }
         
-        // ★ ボス専用の死亡処理と経験値
         class BossEnemy extends BaseEnemy { 
             constructor(spawnCount) { 
-                super(500 + player.level * 50 + spawnCount * 200, 0.3, 40, '#f00', 0); // expRewardは0にしてonDeathで処理
+                super(500 + player.level * 50 + spawnCount * 200, 0.3, 40, '#f00', 0); 
                 this.spawnCount = spawnCount; this.attackInterval = Math.max(60, 240 - (spawnCount * 30)); this.attackTimer = this.attackInterval; 
                 const warning = document.getElementById('boss-warning'); warning.style.display = 'block'; setTimeout(() => { warning.style.display = 'none'; }, 3000); 
             } 
-            get expReward() { return player.maxExp; } // ★確定で1レベル分の経験値
-            onDeath() { effects.push(new BossExplosionEffect(this.x, this.y)); } // ★派手なエフェクト
+            get expReward() { return player.maxExp; } 
+            onDeath() { effects.push(new BossExplosionEffect(this.x, this.y)); } 
             update() { super.update(); if (!this.markedForDeletion && this.paralyzeTimer <= 0) { this.attackTimer--; if (this.attackTimer <= 0) { this.attack(); this.attackTimer = this.attackInterval; } } } 
-            attack() { if (activeWeapons.length === 0) return; let targetWeapon = activeWeapons[Math.floor(Math.random() * activeWeapons.length)]; enemyBullets.push(new EnemyBullet(this.x, this.y, targetWeapon)); SE.bossShoot(); } 
+            attack() { if (activeWeapons.length === 0) return; let targetWeapon = activeWeapons[Math.floor(Math.random() * activeWeapons.length)]; enemyBullets.push(new EnemyBullet(this.x, this.y, targetWeapon, this.spawnCount)); SE.bossShoot(); } 
             drawShape() { ctx.beginPath(); for (let i = 0; i < 8; i++) { let angle = (i * Math.PI) / 4 + (frameCount * 0.02); let px = this.x + Math.cos(angle) * this.radius; let py = this.y + Math.sin(angle) * this.radius; if(i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py); } ctx.closePath(); ctx.fillStyle = (this.hitFlash > 0) ? '#fff' : '#111'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = this.color; ctx.stroke(); ctx.fillStyle = '#f00'; let hpRatio = this.hp / this.maxHp; ctx.fillRect(this.x - 20, this.y - this.radius - 10, 40 * Math.max(0, hpRatio), 4); ctx.strokeStyle = '#fff'; ctx.lineWidth=1; ctx.strokeRect(this.x - 20, this.y - this.radius - 10, 40, 4); } 
         }
 
@@ -604,10 +607,12 @@
                     if (hit) bullet.onHit(enemy);
                 });
 
+                // ★ 対 ボスの弾のダメージ（耐久値）判定
                 enemyBullets.forEach(eb => {
                     if (bullet.markedForDeletion || eb.markedForDeletion) return;
                     let hitDist = eb.radius + bullet.radius;
                     let hit = false;
+                    
                     if (bullet instanceof LaserBullet) {
                         if (Math.hypot(bullet.x - eb.x, bullet.y - eb.y) < hitDist) hit = true;
                         else {
@@ -620,20 +625,40 @@
                     }
 
                     if (hit) {
-                        eb.markedForDeletion = true; 
-                        floatTexts.push(new FloatingText(eb.x, eb.y, "DEFLECT", '#0f0', 10)); 
-                        
-                        if (bullet instanceof BasicBullet) {
-                            bullet.pierceCount--;
-                            if (bullet.pierceCount <= 0) bullet.markedForDeletion = true;
-                        } else if (bullet instanceof ExplosionBullet) {
-                            SE.explosion(); 
-                            effects.push(new ExplosionEffect(bullet.x, bullet.y, 80 * bullet.scale, bullet.damage)); 
-                            bullet.markedForDeletion = true;
-                        } else if (bullet instanceof BladeBullet) {
-                            if (bullet.state === 'moving') bullet.state = 'spinning';
-                        } else if (bullet instanceof LightningBullet) {
-                            bullet.markedForDeletion = true;
+                        let canDamage = true;
+                        // レーザーの多段ヒット制御
+                        if (bullet instanceof LaserBullet) {
+                            let lastHit = bullet.hitEnemies.get(eb) || -999;
+                            if(frameCount - lastHit >= 2) {
+                                bullet.hitEnemies.set(eb, frameCount);
+                            } else {
+                                canDamage = false;
+                            }
+                        }
+
+                        if (canDamage) {
+                            eb.hp -= bullet.damage;
+                            floatTexts.push(new FloatingText(eb.x, eb.y, Math.floor(bullet.damage), '#fff', 8));
+                            
+                            if (eb.hp <= 0) {
+                                eb.markedForDeletion = true; 
+                                floatTexts.push(new FloatingText(eb.x, eb.y, "DEFLECT", '#0f0', 12)); 
+                                effects.push(new ExplosionEffect(eb.x, eb.y, 30, 0));
+                                SE.explosion();
+                            }
+                            
+                            if (bullet instanceof BasicBullet) {
+                                bullet.pierceCount--;
+                                if (bullet.pierceCount <= 0) bullet.markedForDeletion = true;
+                            } else if (bullet instanceof ExplosionBullet) {
+                                SE.explosion(); 
+                                effects.push(new ExplosionEffect(bullet.x, bullet.y, 80 * bullet.scale, bullet.damage)); 
+                                bullet.markedForDeletion = true;
+                            } else if (bullet instanceof BladeBullet) {
+                                if (bullet.state === 'moving') bullet.state = 'spinning';
+                            } else if (bullet instanceof LightningBullet) {
+                                bullet.markedForDeletion = true;
+                            }
                         }
                     }
                 });
