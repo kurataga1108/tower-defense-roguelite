@@ -3,13 +3,14 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Tower Defense Roguelite v1.8</title>
+    <title>Tower Defense Roguelite v1.11</title>
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&display=swap');
         
         body { margin: 0; padding: 0; background-color: #050510; color: #fff; font-family: sans-serif; overflow: hidden; touch-action: none; }
         canvas { display: block; }
         
+        /* UIオーバーレイ */
         #ui-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; display: flex; flex-direction: column; justify-content: space-between; }
         .top-bar { padding: 15px; display: flex; justify-content: space-between; background: linear-gradient(to bottom, rgba(0,20,40,0.8), transparent); text-shadow: 0 0 5px #0ff; font-family: 'Orbitron', sans-serif; }
         .bottom-bar { height: 15vh; border-top: 2px solid #0ff; background: linear-gradient(to top, rgba(0, 255, 255, 0.15), transparent); position: relative; box-shadow: 0 -5px 20px rgba(0,255,255,0.2); }
@@ -19,14 +20,19 @@
         #hp-bar { width: 100%; height: 100%; background: linear-gradient(90deg, #800, #f00); transition: width 0.2s; box-shadow: 0 0 10px #f00; }
         #exp-bar { width: 0%; height: 100%; background: linear-gradient(90deg, #880, #ff0); transition: width 0.2s; box-shadow: 0 0 10px #ff0; }
         
+        /* モーダルウィンドウ共通 */
         .modal { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: rgba(10, 15, 25, 0.85); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border: 1px solid rgba(0, 255, 255, 0.3); box-shadow: 0 0 30px rgba(0, 255, 255, 0.1); padding: 25px; border-radius: 12px; text-align: center; pointer-events: auto; width: 85%; max-width: 380px; max-height: 90vh; overflow-y: auto; box-sizing: border-box; display: none; }
         .modal h2 { margin-top: 0; color: #0ff; font-size: 24px; font-family: 'Orbitron', sans-serif; text-shadow: 0 0 10px #0ff; letter-spacing: 2px; }
         
+        /* ボタン類 */
         .btn { display: block; width: 100%; padding: 15px; margin: 12px 0; background: linear-gradient(135deg, rgba(0,50,50,0.8), rgba(0,10,20,0.8)); color: #0ff; border: 1px solid #0ff; border-radius: 6px; font-size: 16px; font-weight: bold; cursor: pointer; transition: all 0.2s; text-shadow: 0 0 5px #0ff; box-shadow: inset 0 0 10px rgba(0,255,255,0.1); }
         .btn:hover:not(:disabled) { background: rgba(0, 100, 100, 0.8); box-shadow: 0 0 15px rgba(0,255,255,0.4); transform: translateY(-2px); }
         .btn:active:not(:disabled) { background: #0ff; color: #000; transform: translateY(0); }
         .btn:disabled { border-color: #444; color: #555; background: #111; text-shadow: none; box-shadow: none; cursor: not-allowed; }
+        .btn-sub { background: transparent; border-color: #555; color: #aaa; text-shadow: none; box-shadow: none; }
+        .btn-sub:hover { background: rgba(255,255,255,0.1); border-color: #777; color: #fff; }
         
+        /* 準備画面用 */
         .deck-slots { display: flex; justify-content: space-between; margin-bottom: 20px; background: rgba(0,0,0,0.5); padding: 12px; border-radius: 8px; border: 1px solid #333; }
         .slot { width: 45px; height: 45px; border: 1px dashed #555; display: flex; align-items: center; justify-content: center; font-size: 10px; color: #777; border-radius: 6px; background: rgba(255,255,255,0.05); }
         .weapon-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 25px; }
@@ -34,6 +40,13 @@
         .weapon-card.selected { border-color: #0ff; background: rgba(0, 255, 255, 0.15); box-shadow: 0 0 10px rgba(0,255,255,0.2); }
         .w-color-box { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 2px; box-shadow: 0 0 5px currentColor; }
         .w-name { font-weight: bold; font-size: 14px; margin-bottom: 6px; }
+        
+        /* 入力フォーム・リスト用 */
+        input[type="text"] { width: 100%; padding: 12px; margin: 10px 0; background: rgba(0,0,0,0.5); border: 1px solid #0ff; color: #0ff; font-family: 'Orbitron', sans-serif; font-size: 16px; text-align: center; border-radius: 5px; box-sizing: border-box; outline: none; }
+        input[type="text"]:focus { box-shadow: 0 0 10px rgba(0,255,255,0.5); }
+        .ranking-list { text-align: left; margin: 15px 0; font-family: 'Orbitron', sans-serif; font-size: 14px; max-height: 250px; overflow-y: auto; padding: 10px; background: rgba(0,0,0,0.3); border-radius: 5px; }
+        .ranking-list ol { padding-left: 25px; margin: 0; }
+        .ranking-list li { margin-bottom: 10px; border-bottom: 1px dashed #333; padding-bottom: 5px; }
         
         #boss-warning { position: absolute; top: 30%; left: 0; width: 100%; text-align: center; color: #f00; font-size: 32px; font-family: 'Orbitron', sans-serif; text-shadow: 0 0 20px #f00; background: linear-gradient(90deg, transparent, rgba(100,0,0,0.8), transparent); padding: 15px 0; display: none; animation: flash 0.5s infinite alternate; }
         @keyframes flash { from { opacity: 1; transform: scale(1); } to { opacity: 0.5; transform: scale(0.95); } }
@@ -58,25 +71,118 @@
         <div id="boss-warning">⚠️ BOSS APPROACHING ⚠️</div>
     </div>
 
-    <div id="prep-modal" class="modal" style="display:block;">
+    <!-- 1. メニュー画面 -->
+    <div id="title-modal" class="modal">
+        <h1 style="color:#0ff; text-shadow:0 0 15px #0ff; font-family:'Orbitron', sans-serif; font-size:28px; margin:0 0 5px 0;">TOWER DEFENSE<br>ROGUELITE</h1>
+        <p style="color:#0a0; font-family:monospace; margin-bottom:30px; letter-spacing:2px;">Ver 1.11</p>
+        <button class="btn" onclick="showPrepScreen()">DEPLOYMENT (出撃準備)</button>
+        <button class="btn" onclick="showRankingScreen()">RANKING (ランキング)</button>
+    </div>
+
+    <!-- 2. ランキング画面 -->
+    <div id="ranking-modal" class="modal">
+        <h2>TOP 10 SURVIVORS</h2>
+        <div id="ranking-list" class="ranking-list"></div>
+        <button class="btn btn-sub" onclick="showTitleScreen()">RETURN TO MENU</button>
+    </div>
+
+    <!-- 3. 出撃準備画面 -->
+    <div id="prep-modal" class="modal">
         <h2>TACTICAL SETUP</h2>
         <div class="deck-slots" id="deck-slots"></div>
         <div class="weapon-grid" id="weapon-grid"></div>
         <button id="start-btn" class="btn" disabled onclick="startGame()">DEPLOY (0/5)</button>
+        <button class="btn btn-sub" onclick="showTitleScreen()">RETURN TO MENU</button>
     </div>
 
+    <!-- 4. レベルアップ画面 -->
     <div id="levelup-modal" class="modal">
         <h2>SYSTEM UPGRADE</h2>
         <div id="choices-container"></div>
     </div>
 
+    <!-- 5. ゲームオーバー画面 -->
     <div id="gameover-modal" class="modal">
         <h2 style="color:#f00; text-shadow:0 0 10px #f00;">BASE DESTROYED</h2>
-        <p style="font-size:18px; margin:20px 0;">SURVIVED: <span id="result-time" style="color:#0ff; font-weight:bold; font-size:24px;">0</span> sec</p>
-        <button class="btn" onclick="location.reload()">REBOOT SYSTEM</button>
+        <p style="font-size:18px; margin:15px 0;">SURVIVED: <span id="result-time" style="color:#0ff; font-weight:bold; font-size:24px;">0</span> sec</p>
+        
+        <!-- 名前入力エリア（ランクイン時のみ表示） -->
+        <div id="name-input-area" style="display:none; margin-bottom: 20px;">
+            <p style="color:#ff0; font-weight:bold; margin-bottom:5px;">NEW RECORD PENDING!</p>
+            <input type="text" id="player-name" placeholder="ENTER NAME" maxlength="10">
+            <button class="btn" id="ranking-save-btn">SAVE RECORD</button>
+        </div>
+
+        <!-- 遷移ボタンエリア -->
+        <div id="gameover-actions">
+            <button class="btn" onclick="showPrepScreen()">RETRY (出撃準備へ)</button>
+            <button class="btn btn-sub" onclick="showTitleScreen()">RETURN TO MENU</button>
+        </div>
     </div>
 
     <script>
+        // --- 画面切り替え管理 ---
+        function hideAllModals() {
+            document.getElementById('title-modal').style.display = 'none';
+            document.getElementById('prep-modal').style.display = 'none';
+            document.getElementById('ranking-modal').style.display = 'none';
+            document.getElementById('levelup-modal').style.display = 'none';
+            document.getElementById('gameover-modal').style.display = 'none';
+            document.getElementById('ui-layer').style.display = 'none';
+        }
+
+        function showTitleScreen() {
+            hideAllModals();
+            gameState = 'title';
+            document.getElementById('title-modal').style.display = 'block';
+            drawStaticBackground(); // 背景グリッドのみ描画
+        }
+
+        function showPrepScreen() {
+            hideAllModals();
+            gameState = 'preparation';
+            document.getElementById('prep-modal').style.display = 'block';
+            initPrepScreen();
+        }
+
+        function showRankingScreen() {
+            hideAllModals();
+            gameState = 'ranking';
+            
+            const listDiv = document.getElementById('ranking-list');
+            const rankings = getRankings();
+            
+            if(rankings.length === 0) {
+                listDiv.innerHTML = '<p style="text-align:center; color:#777; margin-top:20px;">NO RECORD FOUND</p>';
+            } else {
+                let html = '<ol>';
+                rankings.forEach(r => {
+                    html += `<li><span style="color:#0ff;">${r.name}</span><br>Time: <span style="color:#ff0;">${r.time}</span> sec</li>`;
+                });
+                html += '</ol>';
+                listDiv.innerHTML = html;
+            }
+            document.getElementById('ranking-modal').style.display = 'block';
+        }
+
+        // --- ランキングデータ管理 (LocalStorage) ---
+        const RANKING_KEY = 'td_roguelite_rankings';
+
+        function getRankings() {
+            const data = localStorage.getItem(RANKING_KEY);
+            return data ? JSON.parse(data) : [];
+        }
+
+        function saveRanking(name, time) {
+            const rankings = getRankings();
+            rankings.push({ name: name, time: time });
+            // タイムが長い順にソート
+            rankings.sort((a, b) => b.time - a.time);
+            // 上位10件に絞る
+            if (rankings.length > 10) rankings.length = 10;
+            localStorage.setItem(RANKING_KEY, JSON.stringify(rankings));
+        }
+
         // --- サウンドエンジン ---
         let audioCtx;
         let isAudioReady = false;
@@ -85,7 +191,6 @@
             if(isAudioReady) return;
             audioCtx = new (window.AudioContext || window.webkitAudioContext)();
             isAudioReady = true;
-            playBGM();
         }
 
         function playSound(type, freq, endFreq, duration, vol) {
@@ -107,6 +212,8 @@
             laser: () => playSound('sine', 1200, 800, 0.1, 0.03),
             hit: () => playSound('triangle', 200, 50, 0.1, 0.05),
             explosion: () => playSound('square', 100, 10, 0.3, 0.15),
+            bossShoot: () => playSound('sawtooth', 150, 50, 0.25, 0.12), 
+            stun: () => playSound('square', 100, 800, 0.3, 0.1), 
             levelUp: () => {
                 setTimeout(() => playSound('sine', 440, null, 0.1, 0.1), 0);
                 setTimeout(() => playSound('sine', 554, null, 0.1, 0.1), 100);
@@ -117,6 +224,7 @@
 
         let bgmInterval;
         function playBGM() {
+            if(bgmInterval) clearInterval(bgmInterval);
             let step = 0;
             bgmInterval = setInterval(() => {
                 if(gameState !== 'playing') return;
@@ -136,15 +244,17 @@
             'basic':     { name: "CANNON", color: "#0ff", desc: "単発/連射/弾数増加" },
             'explosion': { name: "BLAST",  color: "#f80", desc: "高威力/範囲爆発" },
             'laser':     { name: "LASER",  color: "#0f0", desc: "貫通/壁反射/多重ロック" },
-            'lightning': { name: "SHOCK",  color: "#ff0", desc: "連鎖/15%の確率でマヒ" },
+            'lightning': { name: "SHOCK",  color: "#ff0", desc: "連鎖/50%の確率でマヒ" }, 
             'blade':     { name: "BLADE",  color: "#aaa", desc: "滞空回転/継続ダメージ" },
             'option':    { name: "BIT",    color: "#f0f", desc: "自律遊撃ユニット" }
         };
 
-        let gameState = 'preparation';
+        let gameState = 'title'; // 初期状態
         let selectedDeck = [];
         let frameCount = 0; let playTime = 0;
         let player, enemies, bullets, activeWeapons, effects, options, floatTexts;
+        let bossSpawnCount = 0; 
+        let enemyBullets = []; 
 
         function drawGlow(x, y, radius, color, alpha) {
             ctx.globalAlpha = alpha;
@@ -164,8 +274,7 @@
             update() { this.y += this.vy; this.life--; }
             draw() {
                 ctx.globalAlpha = Math.max(0, this.life / this.maxLife);
-                ctx.fillStyle = this.color;
-                ctx.font = `bold ${this.size}px Arial`;
+                ctx.fillStyle = this.color; ctx.font = `bold ${this.size}px Arial`;
                 ctx.fillText(this.text, this.x - ctx.measureText(this.text).width/2, this.y);
                 ctx.globalAlpha = 1.0;
             }
@@ -173,6 +282,7 @@
 
         function initPrepScreen() {
             const grid = document.getElementById('weapon-grid');
+            grid.innerHTML = '';
             Object.keys(WEAPON_DICT).forEach(id => {
                 const w = WEAPON_DICT[id];
                 const card = document.createElement('div');
@@ -194,8 +304,10 @@
         function updateDeckUI() {
             Object.keys(WEAPON_DICT).forEach(id => {
                 const card = document.getElementById(`card-${id}`);
-                if (selectedDeck.includes(id)) card.classList.add('selected');
-                else card.classList.remove('selected');
+                if(card) {
+                    if (selectedDeck.includes(id)) card.classList.add('selected');
+                    else card.classList.remove('selected');
+                }
             });
             const slotsContainer = document.getElementById('deck-slots');
             slotsContainer.innerHTML = '';
@@ -216,11 +328,15 @@
 
         function startGame() {
             initAudio();
-            document.getElementById('prep-modal').style.display = 'none';
+            playBGM(); // BGMスタート
+            
+            hideAllModals();
             document.getElementById('ui-layer').style.display = 'flex';
             
             player = { hp: 100, maxHp: 100, exp: 0, maxExp: 10, level: 1, baseY: canvas.height * 0.85 };
             enemies = []; bullets = []; activeWeapons = []; effects = []; options = []; floatTexts = [];
+            bossSpawnCount = 0; enemyBullets = [];
+            
             frameCount = 0; playTime = 0; gameState = 'playing';
 
             addWeaponToField(selectedDeck[0]);
@@ -236,12 +352,9 @@
 
         function damageEnemy(enemy, amount, isCritical=false) {
             if (enemy.hp <= 0) return;
-            enemy.hp -= amount;
-            enemy.hitFlash = 4;
-            
-            let color = isCritical ? '#ff0' : '#fff';
-            let size = isCritical ? 20 : 14;
-            floatTexts.push(new FloatingText(enemy.x, enemy.y, Math.floor(amount), color, size));
+            enemy.hp -= amount; enemy.hitFlash = 4;
+            let color = isCritical ? '#ff0' : '#fff'; let size = isCritical ? 20 : 14;
+            if (amount > 0) floatTexts.push(new FloatingText(enemy.x, enemy.y, Math.floor(amount), color, size));
             SE.hit();
 
             if (enemy.hp <= 0) {
@@ -272,6 +385,7 @@
             return targets.slice(0, n).map(t => t.enemy);
         }
 
+        // (Weapon, OptionUnit, Bullet, Effects, Enemies のクラス定義は変更なしのためそのまま)
         class Weapon {
             constructor(typeId, x) {
                 this.typeId = typeId; this.info = WEAPON_DICT[typeId];
@@ -279,6 +393,7 @@
                 this.bulletSpeed = 1.0; this.bulletCount = 1;      
                 this.explosionScale = 1.0; this.chainScale = 1.0; this.bladeScale = 1.0;     
                 this.optionCount = 1; this.optionAngle = 0;      
+                this.stunTimer = 0; 
                 if(typeId === 'basic') { this.fireRate = 20; this.damage = 15; }
                 if(typeId === 'explosion') { this.fireRate = 90; this.damage = 30; }
                 if(typeId === 'laser') { this.fireRate = 60; this.damage = 10; }
@@ -287,8 +402,8 @@
                 if(typeId === 'option') { this.fireRate = 9999; this.damage = 8; options.push(new OptionUnit(this, 0)); }
             }
             update() {
-                if (this.typeId === 'option') {
-                    this.optionAngle += 0.03; 
+                if (this.stunTimer > 0) { this.stunTimer--; return; }
+                if (this.typeId === 'option') { this.optionAngle += 0.03; 
                 } else {
                     if (this.cooldown > 0) this.cooldown--;
                     if (this.cooldown === 0) {
@@ -303,13 +418,8 @@
                 }
             }
             shoot(target) {
-                let angle = Math.atan2(target.y - this.y, target.x - this.x);
-                let speed = 7;
-                
-                if(this.typeId === 'laser' || this.typeId === 'lightning') SE.laser();
-                else if(this.typeId === 'explosion') SE.heavyShoot();
-                else SE.shoot();
-                
+                let angle = Math.atan2(target.y - this.y, target.x - this.x); let speed = 7;
+                if(this.typeId === 'laser' || this.typeId === 'lightning') SE.laser(); else if(this.typeId === 'explosion') SE.heavyShoot(); else SE.shoot();
                 if (this.typeId === 'basic') {
                     let perpAngle = angle + Math.PI / 2; let spacing = 12; 
                     for(let i = 0; i < this.bulletCount; i++) {
@@ -327,16 +437,22 @@
                 }
             }
             draw() {
-                drawGlow(this.x, this.y, 25, this.info.color, 0.2);
-                ctx.fillStyle = '#222'; ctx.fillRect(this.x - 12, this.y - 12, 24, 24);
-                ctx.fillStyle = this.info.color; ctx.fillRect(this.x - 8, this.y - 8, 16, 16);
-                ctx.fillStyle = '#fff'; ctx.font = 'bold 10px Orbitron'; ctx.fillText(`Lv${this.level}`, this.x - 10, this.y + 25);
+                if (this.stunTimer > 0) {
+                    let flash = frameCount % 10 < 5 ? '#f00' : '#800'; drawGlow(this.x, this.y, 25, '#f00', 0.5);
+                    ctx.fillStyle = flash; ctx.fillRect(this.x - 12, this.y - 12, 24, 24);
+                    ctx.fillStyle = '#fff'; ctx.font = 'bold 12px Orbitron'; ctx.fillText('STUN', this.x - 16, this.y - 15);
+                } else {
+                    drawGlow(this.x, this.y, 25, this.info.color, 0.2); ctx.fillStyle = '#222'; ctx.fillRect(this.x - 12, this.y - 12, 24, 24);
+                    ctx.fillStyle = this.info.color; ctx.fillRect(this.x - 8, this.y - 8, 16, 16);
+                    ctx.fillStyle = '#fff'; ctx.font = 'bold 10px Orbitron'; ctx.fillText(`Lv${this.level}`, this.x - 10, this.y + 25);
+                }
             }
         }
 
         class OptionUnit {
             constructor(parent, index) { this.parent = parent; this.index = index; this.cooldown = 0; }
             update() {
+                if (this.parent.stunTimer > 0) return;
                 this.angle = this.parent.optionAngle + (Math.PI * 2 / this.parent.optionCount) * this.index;
                 this.x = this.parent.x + Math.cos(this.angle) * 50; this.y = this.parent.y - 30 + Math.sin(this.angle) * 20;
                 if(this.cooldown > 0) this.cooldown--;
@@ -350,162 +466,44 @@
                     }
                 }
             }
-            draw() { 
-                drawGlow(this.x, this.y, 10, this.parent.info.color, 0.3);
-                ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(this.x, this.y, 4, 0, Math.PI*2); ctx.fill(); 
+            draw() {
+                if (this.parent.stunTimer > 0) { ctx.fillStyle = '#555'; ctx.beginPath(); ctx.arc(this.x, this.y, 4, 0, Math.PI*2); ctx.fill(); }
+                else { drawGlow(this.x, this.y, 10, this.parent.info.color, 0.3); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(this.x, this.y, 4, 0, Math.PI*2); ctx.fill(); }
             }
         }
 
-        class Bullet { 
-            constructor(x, y, vx, vy, damage, color) { this.x = x; this.y = y; this.vx = vx; this.vy = vy; this.damage = damage; this.color = color; this.radius = 4; this.markedForDeletion = false; }
-            update() { this.x += this.vx; this.y += this.vy; if (this.x < 0 || this.x > canvas.width || this.y < 0 || this.y > canvas.height) this.markedForDeletion = true; }
-            draw() { drawGlow(this.x, this.y, this.radius*2, this.color, 0.4); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2); ctx.fill(); }
-            onHit(enemy) {} 
-        }
-        class BasicBullet extends Bullet { onHit(enemy) { damageEnemy(enemy, this.damage); this.markedForDeletion = true; } }
-        class ExplosionBullet extends Bullet { 
-            constructor(x,y,vx,vy,dmg,col, scale){ super(x,y,vx,vy,dmg,col); this.scale = scale; this.radius = 6; } 
-            onHit(enemy) { SE.explosion(); effects.push(new ExplosionEffect(this.x, this.y, 80 * this.scale, this.damage)); this.markedForDeletion = true; } 
-        }
-        class LaserBullet extends Bullet {
-            constructor(x, y, vx, vy, dmg, col) { super(x, y, vx, vy, dmg, col); this.bounces = 3; this.hitEnemies = new Set(); this.history = []; this.historyLength = 15; }
-            update() { 
-                this.history.unshift({x: this.x, y: this.y}); if (this.history.length > this.historyLength) this.history.pop();
-                this.x += this.vx; this.y += this.vy; 
-                if (this.x < 0 || this.x > canvas.width) { this.vx *= -1; this.bounces--; this.hitEnemies.clear(); } 
-                if (this.y < 0) { this.vy *= -1; this.bounces--; this.hitEnemies.clear(); } 
-                if (this.bounces < 0 || this.y > canvas.height) this.markedForDeletion = true; 
-            }
-            draw() { 
-                if(this.history.length === 0) return;
-                ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-                ctx.strokeStyle = this.color; ctx.globalAlpha = 0.6; ctx.lineWidth = 8; 
-                ctx.beginPath(); ctx.moveTo(this.x, this.y); for(let p of this.history) ctx.lineTo(p.x, p.y); ctx.stroke(); 
-                ctx.strokeStyle = '#fff'; ctx.globalAlpha = 1.0; ctx.lineWidth = 3;
-                ctx.beginPath(); ctx.moveTo(this.x, this.y); for(let p of this.history) ctx.lineTo(p.x, p.y); ctx.stroke(); ctx.restore();
-            }
-            onHit(enemy) { if(!this.hitEnemies.has(enemy)) { damageEnemy(enemy, this.damage); this.hitEnemies.add(enemy); } }
-        }
-        class LightningBullet extends Bullet {
-            constructor(x,y,vx,vy,dmg,col, scale) { super(x,y,vx,vy,dmg,col); this.scale = scale; }
-            onHit(enemy) {
-                let current = enemy; let hitSet = new Set([enemy]); damageEnemy(current, this.damage); 
-                
-                // ★ 変更：最初の敵へのマヒ確率を15%に変更
-                if (Math.random() < 0.15) current.paralyzeTimer = 60;
-                
-                for(let i=0; i<4; i++) {
-                    let next = getClosestEnemy(current.x, current.y, hitSet);
-                    // ★ 変更：連鎖範囲を 150 から 75 に半減（1/2）
-                    if(next && Math.hypot(next.x - current.x, next.y - current.y) < 75 * this.scale) {
-                        effects.push(new LightningEffect(current.x, current.y, next.x, next.y)); 
-                        damageEnemy(next, this.damage * 0.8); 
-                        
-                        // ★ 変更：連鎖先の敵へのマヒ確率も15%に変更
-                        if (Math.random() < 0.15) next.paralyzeTimer = 60; 
-                        
-                        hitSet.add(next); current = next;
-                    } else break;
-                }
-                this.markedForDeletion = true;
-            }
-        }
-        class BladeBullet extends Bullet {
-            constructor(x,y,vx,vy,dmg,col,scale){ super(x,y,vx,vy,dmg,col); this.state = 'moving'; this.life = 180; this.hitTimer = 0; this.scale = scale; this.radius = 15 * scale; }
-            update() { if(this.state === 'moving') super.update(); else { this.life--; if(this.hitTimer > 0) this.hitTimer--; if(this.life <= 0) this.markedForDeletion = true; } }
-            draw() { ctx.save(); ctx.translate(this.x, this.y); if(this.state === 'spinning') ctx.rotate(frameCount * 0.5); ctx.scale(this.scale, this.scale); drawGlow(0,0, 20, this.color, 0.2); ctx.strokeStyle = this.color; ctx.lineWidth = 3 / this.scale; ctx.beginPath(); ctx.moveTo(-15, -15); ctx.lineTo(15, 15); ctx.moveTo(15, -15); ctx.lineTo(-15, 15); ctx.stroke(); ctx.restore(); }
-            onHit(enemy) { if(this.state === 'moving') this.state = 'spinning'; if(this.hitTimer <= 0) { damageEnemy(enemy, this.damage); this.hitTimer = 15; } }
-        }
-
-        class ExplosionEffect {
-            constructor(x, y, radius, damage) { this.x = x; this.y = y; this.radius = radius; this.damage = damage; this.life = 15; this.maxLife = 15; this.markedForDeletion = false; enemies.forEach(e => { if (Math.hypot(e.x - this.x, e.y - this.y) < this.radius) damageEnemy(e, this.damage, true); }); }
-            update() { this.life--; if(this.life <= 0) this.markedForDeletion = true; }
-            draw() { ctx.globalAlpha = this.life / this.maxLife; ctx.fillStyle = '#f80'; ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI*2); ctx.fill(); ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(this.x, this.y, this.radius*0.6, 0, Math.PI*2); ctx.fill(); ctx.globalAlpha = 1.0; }
-        }
-        class LightningEffect {
-            constructor(x1, y1, x2, y2) { this.x1 = x1; this.y1 = y1; this.x2 = x2; this.y2 = y2; this.life = 10; this.markedForDeletion = false; }
-            update() { this.life--; if(this.life <= 0) this.markedForDeletion = true; }
-            draw() { ctx.strokeStyle = '#ff0'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(this.x1, this.y1); let mx = (this.x1 + this.x2)/2 + (Math.random()-0.5)*30; let my = (this.y1 + this.y2)/2 + (Math.random()-0.5)*30; ctx.lineTo(mx, my); ctx.lineTo(this.x2, this.y2); ctx.stroke(); ctx.strokeStyle='#fff'; ctx.lineWidth=1; ctx.stroke(); }
-        }
-
-        class BaseEnemy {
-            constructor(hp, speed, radius, color, expReward = 5) {
-                this.x = Math.random() * (canvas.width - 40) + 20; this.y = -30;
-                this.hp = hp; this.maxHp = hp; this.speed = speed; 
-                
-                // ★ 変更：敵のサイズ(半径)を 1/4 に縮小
-                this.radius = radius * 0.25; 
-                
-                this.color = color; 
-                // 敵の数は4倍になるが、XPはそのままとし爽快なレベリングを維持
-                this.expReward = expReward; 
-                
-                this.paralyzeTimer = 0; this.hitFlash = 0; this.markedForDeletion = false;
-                let targetX = (canvas.width / 2) + (Math.random() * 100 - 50); let targetY = player.baseY;
-                let angle = Math.atan2(targetY - this.y, targetX - this.x);
-                this.vx = Math.cos(angle) * this.speed; this.vy = Math.sin(angle) * this.speed;
-                this.baseX = this.x; this.baseY = this.y; 
+        class EnemyBullet {
+            constructor(x, y, targetWeapon) {
+                this.x = x; this.y = y; this.target = targetWeapon;
+                let angle = Math.atan2(targetWeapon.y - y, targetWeapon.x - x);
+                this.vx = Math.cos(angle) * 6; this.vy = Math.sin(angle) * 6;
+                this.radius = 6; this.markedForDeletion = false;
             }
             update() {
-                if(this.hitFlash > 0) this.hitFlash--;
-                if(this.paralyzeTimer > 0) this.paralyzeTimer--; else this.moveLogic();
-                if (this.y + this.radius > player.baseY) { this.markedForDeletion = true; takeDamage(this instanceof BossEnemy ? 50 : 10); }
+                this.x += this.vx; this.y += this.vy;
+                if (Math.hypot(this.target.x - this.x, this.target.y - this.y) < 15 || this.y > player.baseY + 30) {
+                    this.target.stunTimer = 180; SE.stun();
+                    effects.push(new ExplosionEffect(this.x, this.y, 25, 0)); this.markedForDeletion = true;
+                }
             }
-            moveLogic() { this.x += this.vx; this.y += this.vy; }
-            draw() { 
-                drawGlow(this.x, this.y, this.radius*1.5, this.color, 0.3);
-                ctx.fillStyle = (this.hitFlash > 0 || (this.paralyzeTimer > 0 && frameCount % 4 < 2)) ? '#fff' : this.color; 
-                this.drawShape(); 
-            }
-            drawShape() { ctx.fillRect(this.x - this.radius, this.y - this.radius, this.radius * 2, this.radius * 2); }
-            onDeath() { }
+            draw() { drawGlow(this.x, this.y, 15, '#f00', 0.8); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI*2); ctx.fill(); ctx.fillStyle = '#f00'; ctx.beginPath(); ctx.arc(this.x, this.y, this.radius*0.6, 0, Math.PI*2); ctx.fill(); }
         }
 
-        // ※ 各敵の元サイズ（コンストラクタの第3引数）はそのままですが、BaseEnemy内で0.25倍されます
+        class Bullet { constructor(x, y, vx, vy, damage, color) { this.x = x; this.y = y; this.vx = vx; this.vy = vy; this.damage = damage; this.color = color; this.radius = 4; this.markedForDeletion = false; } update() { this.x += this.vx; this.y += this.vy; if (this.x < 0 || this.x > canvas.width || this.y < 0 || this.y > canvas.height) this.markedForDeletion = true; } draw() { drawGlow(this.x, this.y, this.radius*2, this.color, 0.4); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2); ctx.fill(); } onHit(enemy) {} }
+        class BasicBullet extends Bullet { onHit(enemy) { damageEnemy(enemy, this.damage); this.markedForDeletion = true; } }
+        class ExplosionBullet extends Bullet { constructor(x,y,vx,vy,dmg,col, scale){ super(x,y,vx,vy,dmg,col); this.scale = scale; this.radius = 6; } onHit(enemy) { SE.explosion(); effects.push(new ExplosionEffect(this.x, this.y, 80 * this.scale, this.damage)); this.markedForDeletion = true; } }
+        class LaserBullet extends Bullet { constructor(x, y, vx, vy, dmg, col) { super(x, y, vx, vy, dmg, col); this.bounces = 3; this.hitEnemies = new Set(); this.history = []; this.historyLength = 15; } update() { this.history.unshift({x: this.x, y: this.y}); if (this.history.length > this.historyLength) this.history.pop(); this.x += this.vx; this.y += this.vy; if (this.x < 0 || this.x > canvas.width) { this.vx *= -1; this.bounces--; this.hitEnemies.clear(); } if (this.y < 0) { this.vy *= -1; this.bounces--; this.hitEnemies.clear(); } if (this.bounces < 0 || this.y > canvas.height) this.markedForDeletion = true; } draw() { if(this.history.length === 0) return; ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = this.color; ctx.globalAlpha = 0.6; ctx.lineWidth = 8; ctx.beginPath(); ctx.moveTo(this.x, this.y); for(let p of this.history) ctx.lineTo(p.x, p.y); ctx.stroke(); ctx.strokeStyle = '#fff'; ctx.globalAlpha = 1.0; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(this.x, this.y); for(let p of this.history) ctx.lineTo(p.x, p.y); ctx.stroke(); ctx.restore(); } onHit(enemy) { if(!this.hitEnemies.has(enemy)) { damageEnemy(enemy, this.damage); this.hitEnemies.add(enemy); } } }
+        class LightningBullet extends Bullet { constructor(x,y,vx,vy,dmg,col, scale) { super(x,y,vx,vy,dmg,col); this.scale = scale; } onHit(enemy) { let current = enemy; let hitSet = new Set([enemy]); damageEnemy(current, this.damage); if (Math.random() < 0.50) current.paralyzeTimer = 60; for(let i=0; i<4; i++) { let next = getClosestEnemy(current.x, current.y, hitSet); if(next && Math.hypot(next.x - current.x, next.y - current.y) < 93.75 * this.scale) { effects.push(new LightningEffect(current.x, current.y, next.x, next.y)); damageEnemy(next, this.damage * 0.8); if (Math.random() < 0.50) next.paralyzeTimer = 60; hitSet.add(next); current = next; } else break; } this.markedForDeletion = true; } }
+        class BladeBullet extends Bullet { constructor(x,y,vx,vy,dmg,col,scale){ super(x,y,vx,vy,dmg,col); this.state = 'moving'; this.life = 180; this.hitTimer = 0; this.scale = scale; this.radius = 15 * scale; } update() { if(this.state === 'moving') super.update(); else { this.life--; if(this.hitTimer > 0) this.hitTimer--; if(this.life <= 0) this.markedForDeletion = true; } } draw() { ctx.save(); ctx.translate(this.x, this.y); if(this.state === 'spinning') ctx.rotate(frameCount * 0.5); ctx.scale(this.scale, this.scale); drawGlow(0,0, 20, this.color, 0.2); ctx.strokeStyle = this.color; ctx.lineWidth = 3 / this.scale; ctx.beginPath(); ctx.moveTo(-15, -15); ctx.lineTo(15, 15); ctx.moveTo(15, -15); ctx.lineTo(-15, 15); ctx.stroke(); ctx.restore(); } onHit(enemy) { if(this.state === 'moving') this.state = 'spinning'; if(this.hitTimer <= 0) { damageEnemy(enemy, this.damage); this.hitTimer = 15; } } }
+        class ExplosionEffect { constructor(x, y, radius, damage) { this.x = x; this.y = y; this.radius = radius; this.damage = damage; this.life = 15; this.maxLife = 15; this.markedForDeletion = false; if (this.damage > 0) { enemies.forEach(e => { if (Math.hypot(e.x - this.x, e.y - this.y) < this.radius) damageEnemy(e, this.damage, true); }); } } update() { this.life--; if(this.life <= 0) this.markedForDeletion = true; } draw() { ctx.globalAlpha = this.life / this.maxLife; ctx.fillStyle = '#f80'; ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI*2); ctx.fill(); ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(this.x, this.y, this.radius*0.6, 0, Math.PI*2); ctx.fill(); ctx.globalAlpha = 1.0; } }
+        class LightningEffect { constructor(x1, y1, x2, y2) { this.x1 = x1; this.y1 = y1; this.x2 = x2; this.y2 = y2; this.life = 10; this.markedForDeletion = false; } update() { this.life--; if(this.life <= 0) this.markedForDeletion = true; } draw() { ctx.strokeStyle = '#ff0'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(this.x1, this.y1); let mx = (this.x1 + this.x2)/2 + (Math.random()-0.5)*30; let my = (this.y1 + this.y2)/2 + (Math.random()-0.5)*30; ctx.lineTo(mx, my); ctx.lineTo(this.x2, this.y2); ctx.stroke(); ctx.strokeStyle='#fff'; ctx.lineWidth=1; ctx.stroke(); } }
+        class BaseEnemy { constructor(hp, speed, radius, color, expReward = 5) { this.x = Math.random() * (canvas.width - 40) + 20; this.y = -30; this.hp = hp; this.maxHp = hp; this.speed = speed; this.radius = radius * 0.375; this.color = color; this.expReward = expReward; this.paralyzeTimer = 0; this.hitFlash = 0; this.markedForDeletion = false; let targetX = (canvas.width / 2) + (Math.random() * 100 - 50); let targetY = player.baseY; let angle = Math.atan2(targetY - this.y, targetX - this.x); this.vx = Math.cos(angle) * this.speed; this.vy = Math.sin(angle) * this.speed; this.baseX = this.x; this.baseY = this.y; } update() { if(this.hitFlash > 0) this.hitFlash--; if(this.paralyzeTimer > 0) this.paralyzeTimer--; else this.moveLogic(); if (this.y + this.radius > player.baseY) { this.markedForDeletion = true; takeDamage(this instanceof BossEnemy ? 50 : 10); } } moveLogic() { this.x += this.vx; this.y += this.vy; } draw() { drawGlow(this.x, this.y, this.radius*1.5, this.color, 0.3); ctx.fillStyle = (this.hitFlash > 0 || (this.paralyzeTimer > 0 && frameCount % 4 < 2)) ? '#fff' : this.color; this.drawShape(); } drawShape() { ctx.fillRect(this.x - this.radius, this.y - this.radius, this.radius * 2, this.radius * 2); } onDeath() { } }
         class NormalEnemy extends BaseEnemy { constructor() { super(20 + player.level * 5, 1 + Math.random()*0.5, 12, '#a0f'); } }
-        class SpeedEnemy extends BaseEnemy { 
-            constructor() { super(10 + player.level * 2, 2 + Math.random(), 9, '#0cf'); }
-            drawShape() { ctx.beginPath(); ctx.moveTo(this.x, this.y + this.radius); ctx.lineTo(this.x - this.radius, this.y - this.radius); ctx.lineTo(this.x + this.radius, this.y - this.radius); ctx.fill(); }
-        }
-        class TankEnemy extends BaseEnemy { 
-            constructor() { super(80 + player.level * 15, 0.4 + Math.random()*0.3, 20, '#f24', 10); }
-            drawShape() { ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI*2); ctx.fill(); }
-        }
-        class ZigzagEnemy extends BaseEnemy { 
-            constructor() { super(25 + player.level * 4, 0.8 + Math.random()*0.5, 14, '#fd0', 8); }
-            moveLogic() { this.baseX += this.vx; this.baseY += this.vy; this.x = this.baseX + Math.cos(frameCount * 0.05) * 40; this.y = this.baseY; }
-            drawShape() { ctx.beginPath(); ctx.moveTo(this.x, this.y - this.radius); ctx.lineTo(this.x + this.radius, this.y); ctx.lineTo(this.x, this.y + this.radius); ctx.lineTo(this.x - this.radius, this.y); ctx.fill(); }
-            onDeath() { enemies.push(new MiniEnemy(this.x, this.y, -15)); enemies.push(new MiniEnemy(this.x, this.y, 15)); }
-        }
-        class MiniEnemy extends BaseEnemy {
-            constructor(x, y, offset) { 
-                super(5 + player.level, 2.5, 6, '#ffa', 2); this.x = x + offset; this.y = y; 
-                let targetX = (canvas.width / 2) + (Math.random() * 80 - 40); let targetY = player.baseY;
-                let angle = Math.atan2(targetY - this.y, targetX - this.x);
-                this.vx = Math.cos(angle) * this.speed; this.vy = Math.sin(angle) * this.speed; 
-            }
-            drawShape() { ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI*2); ctx.fill(); }
-        }
-        class BossEnemy extends BaseEnemy {
-            constructor() {
-                super(500 + player.level * 50, 0.3, 40, '#f00', 100);
-                const warning = document.getElementById('boss-warning'); warning.style.display = 'block'; setTimeout(() => { warning.style.display = 'none'; }, 3000);
-            }
-            drawShape() {
-                ctx.beginPath();
-                for (let i = 0; i < 8; i++) {
-                    let angle = (i * Math.PI) / 4 + (frameCount * 0.02); 
-                    let px = this.x + Math.cos(angle) * this.radius; let py = this.y + Math.sin(angle) * this.radius;
-                    if(i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-                }
-                ctx.closePath(); 
-                ctx.fillStyle = (this.hitFlash > 0) ? '#fff' : '#111'; ctx.fill(); 
-                ctx.lineWidth = 2; ctx.strokeStyle = this.color; ctx.stroke(); 
-                // ボスHPバー（ボスも小さくなったため、バーの位置を調整）
-                ctx.fillStyle = '#f00'; let hpRatio = this.hp / this.maxHp; ctx.fillRect(this.x - 20, this.y - this.radius - 10, 40 * Math.max(0, hpRatio), 4);
-                ctx.strokeStyle = '#fff'; ctx.lineWidth=1; ctx.strokeRect(this.x - 20, this.y - this.radius - 10, 40, 4);
-            }
-        }
+        class SpeedEnemy extends BaseEnemy { constructor() { super(10 + player.level * 2, 2 + Math.random(), 9, '#0cf'); } drawShape() { ctx.beginPath(); ctx.moveTo(this.x, this.y + this.radius); ctx.lineTo(this.x - this.radius, this.y - this.radius); ctx.lineTo(this.x + this.radius, this.y - this.radius); ctx.fill(); } }
+        class TankEnemy extends BaseEnemy { constructor() { super(80 + player.level * 15, 0.4 + Math.random()*0.3, 20, '#f24', 10); } drawShape() { ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI*2); ctx.fill(); } }
+        class ZigzagEnemy extends BaseEnemy { constructor() { super(25 + player.level * 4, 0.8 + Math.random()*0.5, 14, '#fd0', 8); } moveLogic() { this.baseX += this.vx; this.baseY += this.vy; this.x = this.baseX + Math.cos(frameCount * 0.05) * 40; this.y = this.baseY; } drawShape() { ctx.beginPath(); ctx.moveTo(this.x, this.y - this.radius); ctx.lineTo(this.x + this.radius, this.y); ctx.lineTo(this.x, this.y + this.radius); ctx.lineTo(this.x - this.radius, this.y); ctx.fill(); } onDeath() { enemies.push(new MiniEnemy(this.x, this.y, -15)); enemies.push(new MiniEnemy(this.x, this.y, 15)); } }
+        class MiniEnemy extends BaseEnemy { constructor(x, y, offset) { super(5 + player.level, 2.5, 6, '#ffa', 2); this.x = x + offset; this.y = y; let targetX = (canvas.width / 2) + (Math.random() * 80 - 40); let targetY = player.baseY; let angle = Math.atan2(targetY - this.y, targetX - this.x); this.vx = Math.cos(angle) * this.speed; this.vy = Math.sin(angle) * this.speed; } drawShape() { ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI*2); ctx.fill(); } }
+        class BossEnemy extends BaseEnemy { constructor(spawnCount) { super(500 + player.level * 50 + spawnCount * 200, 0.3, 40, '#f00', 100); this.spawnCount = spawnCount; this.attackInterval = Math.max(60, 240 - (spawnCount * 30)); this.attackTimer = this.attackInterval; const warning = document.getElementById('boss-warning'); warning.style.display = 'block'; setTimeout(() => { warning.style.display = 'none'; }, 3000); } update() { super.update(); if (!this.markedForDeletion && this.paralyzeTimer <= 0) { this.attackTimer--; if (this.attackTimer <= 0) { this.attack(); this.attackTimer = this.attackInterval; } } } attack() { if (activeWeapons.length === 0) return; let targetWeapon = activeWeapons[Math.floor(Math.random() * activeWeapons.length)]; enemyBullets.push(new EnemyBullet(this.x, this.y, targetWeapon)); SE.bossShoot(); } drawShape() { ctx.beginPath(); for (let i = 0; i < 8; i++) { let angle = (i * Math.PI) / 4 + (frameCount * 0.02); let px = this.x + Math.cos(angle) * this.radius; let py = this.y + Math.sin(angle) * this.radius; if(i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py); } ctx.closePath(); ctx.fillStyle = (this.hitFlash > 0) ? '#fff' : '#111'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = this.color; ctx.stroke(); ctx.fillStyle = '#f00'; let hpRatio = this.hp / this.maxHp; ctx.fillRect(this.x - 20, this.y - this.radius - 10, 40 * Math.max(0, hpRatio), 4); ctx.strokeStyle = '#fff'; ctx.lineWidth=1; ctx.strokeRect(this.x - 20, this.y - this.radius - 10, 40, 4); } }
 
         function takeDamage(amount) { player.hp -= amount; updateUI(); if (player.hp <= 0 && gameState === 'playing') gameOver(); }
         function addExp(amount) { player.exp += amount; if (player.exp >= player.maxExp) { player.exp -= player.maxExp; player.level++; player.maxExp = Math.floor(player.maxExp * 1.5); triggerLevelUp(); } updateUI(); }
@@ -530,7 +528,6 @@
                 pool.push({ text: `【UPGRADE】${w.info.name} Lv${w.level + 1}<br>ダメージUP`, action: () => { w.level++; w.damage += Math.max(1, Math.floor(w.damage * 0.4)); } });
                 pool.push({ text: `【UPGRADE】${w.info.name} Lv${w.level + 1}<br>連射速度UP`, action: () => { w.level++; w.fireRate = Math.max(5, Math.floor(w.fireRate * 0.8)); } });
                 pool.push({ text: `【UPGRADE】${w.info.name} Lv${w.level + 1}<br>弾速UP`, action: () => { w.level++; w.bulletSpeed += 0.3; } });
-                
                 if (w.typeId === 'basic') pool.push({ text: `【SPECIAL】${w.info.name} Lv${w.level + 1}<br>弾数UP (並行射撃)`, action: () => { w.level++; w.bulletCount++; } });
                 if (w.typeId === 'laser') pool.push({ text: `【SPECIAL】${w.info.name} Lv${w.level + 1}<br>マルチロックUP`, action: () => { w.level++; w.bulletCount++; } });
                 if (w.typeId === 'blade') pool.push({ text: `【SPECIAL】${w.info.name} Lv${w.level + 1}<br>ブレード範囲UP`, action: () => { w.level++; w.bladeScale += 0.5; } });
@@ -548,7 +545,45 @@
             modal.style.display = 'block';
         }
 
-        function gameOver() { gameState = 'gameover'; document.getElementById('result-time').innerText = Math.floor(playTime / 60); document.getElementById('gameover-modal').style.display = 'block'; }
+        // --- ★ ゲームオーバー＆ランキング登録処理 ---
+        function gameOver() { 
+            gameState = 'gameover'; 
+            const survivedTime = Math.floor(playTime / 60); // 継続タイム（秒）
+            document.getElementById('result-time').innerText = survivedTime; 
+            
+            const rankings = getRankings();
+            // 10位以内（ランクイン）の条件：まだ10件埋まってない、または10位のタイムより長い
+            const isRanked = rankings.length < 10 || survivedTime > rankings[rankings.length - 1].time;
+            
+            const inputArea = document.getElementById('name-input-area');
+            const actionsArea = document.getElementById('gameover-actions');
+            
+            if (survivedTime > 0 && isRanked) {
+                // ランクインした場合は名前入力フォームを表示
+                inputArea.style.display = 'block';
+                actionsArea.style.display = 'none'; // 保存するまでボタンを隠す
+                
+                document.getElementById('player-name').value = '';
+                
+                document.getElementById('ranking-save-btn').onclick = () => {
+                    let name = document.getElementById('player-name').value.trim();
+                    if (!name) name = 'NO NAME';
+                    
+                    saveRanking(name, survivedTime);
+                    
+                    // 保存後にボタンを表示
+                    inputArea.style.display = 'none';
+                    actionsArea.style.display = 'block';
+                };
+            } else {
+                // ランク外の場合は最初からボタンのみ表示
+                inputArea.style.display = 'none';
+                actionsArea.style.display = 'block';
+            }
+            
+            hideAllModals();
+            document.getElementById('gameover-modal').style.display = 'block'; 
+        }
 
         function drawBackgroundGrid() {
             ctx.strokeStyle = 'rgba(0, 255, 255, 0.05)'; ctx.lineWidth = 1;
@@ -559,12 +594,15 @@
             ctx.stroke();
         }
 
+        // 停止中（メニュー等）に背景だけ描画するための関数
+        function drawStaticBackground() {
+            ctx.fillStyle = '#050510'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+            drawBackgroundGrid(); 
+        }
+
         function update() {
             frameCount++; playTime++;
-            
-            // ★ 変更：敵の出現間隔を1/4（4倍の数が出現）に設定
             let spawnRate = Math.max(3, Math.floor((100 - player.level * 4) / 4));
-            
             if (frameCount % spawnRate === 0) {
                 let r = Math.random();
                 if (player.level > 2 && r < 0.2) enemies.push(new SpeedEnemy());
@@ -572,9 +610,14 @@
                 else if (player.level > 4 && r < 0.6) enemies.push(new ZigzagEnemy());
                 else enemies.push(new NormalEnemy());
             }
-            if (frameCount > 0 && frameCount % 3600 === 0) enemies.push(new BossEnemy());
+            
+            if (frameCount > 0 && frameCount % 3600 === 0) {
+                bossSpawnCount++;
+                enemies.push(new BossEnemy(bossSpawnCount));
+            }
 
             activeWeapons.forEach(w => w.update()); options.forEach(o => o.update());
+            enemyBullets.forEach(b => b.update()); enemyBullets = enemyBullets.filter(b => !b.markedForDeletion);
             bullets.forEach(b => b.update()); bullets = bullets.filter(b => !b.markedForDeletion);
             enemies.forEach(e => e.update()); enemies = enemies.filter(e => !e.markedForDeletion);
             effects.forEach(e => e.update()); effects = effects.filter(e => !e.markedForDeletion);
@@ -586,16 +629,26 @@
         function draw() {
             ctx.fillStyle = '#050510'; ctx.fillRect(0, 0, canvas.width, canvas.height);
             drawBackgroundGrid(); 
-
             activeWeapons.forEach(w => w.draw()); options.forEach(o => o.draw());
+            enemyBullets.forEach(b => b.draw());
             bullets.forEach(b => b.draw()); enemies.forEach(e => e.draw()); 
             effects.forEach(e => e.draw()); floatTexts.forEach(ft => ft.draw());
         }
 
-        function animate() { if (gameState === 'playing') { update(); draw(); requestAnimationFrame(animate); } }
-        window.addEventListener('resize', () => { canvas.width = window.innerWidth; canvas.height = window.innerHeight; if (player) player.baseY = canvas.height * 0.85; });
+        function animate() { 
+            if (gameState === 'playing') { 
+                update(); draw(); requestAnimationFrame(animate); 
+            } 
+        }
+        
+        window.addEventListener('resize', () => { 
+            canvas.width = window.innerWidth; canvas.height = window.innerHeight; 
+            if (player) player.baseY = canvas.height * 0.85; 
+            if (gameState !== 'playing') drawStaticBackground();
+        });
 
-        initPrepScreen();
+        // ★ 初期起動時はタイトル（メニュー）画面を表示
+        showTitleScreen();
     </script>
 </body>
 </html>
