@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Tower Defense Roguelite v1.12</title>
+    <title>Tower Defense Roguelite v1.14</title>
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&display=swap');
         
@@ -68,7 +68,7 @@
 
     <div id="title-modal" class="modal">
         <h1 style="color:#0ff; text-shadow:0 0 15px #0ff; font-family:'Orbitron', sans-serif; font-size:28px; margin:0 0 5px 0;">TOWER DEFENSE<br>ROGUELITE</h1>
-        <p style="color:#0a0; font-family:monospace; margin-bottom:30px; letter-spacing:2px;">Ver 1.12</p>
+        <p style="color:#0a0; font-family:monospace; margin-bottom:30px; letter-spacing:2px;">Ver 1.14</p>
         <button class="btn" onclick="showPrepScreen()">DEPLOYMENT (出撃準備)</button>
         <button class="btn" onclick="showRankingScreen()">RANKING (ランキング)</button>
     </div>
@@ -368,10 +368,10 @@
                         bullets.push(new BasicBullet(startX, startY, vx, vy, this.damage, this.info.color));
                     }
                 } else {
-                    // ★ レーザーの速度を4倍に修正（1.5 -> 6.0）
                     let vx = Math.cos(angle) * speed * this.bulletSpeed; let vy = Math.sin(angle) * speed * this.bulletSpeed;
                     if(this.typeId === 'explosion') bullets.push(new ExplosionBullet(this.x, this.y, vx*0.7, vy*0.7, this.damage, this.info.color, this.explosionScale));
-                    if(this.typeId === 'laser') bullets.push(new LaserBullet(this.x, this.y, vx*6.0, vy*6.0, this.damage, this.info.color));
+                    // ★ レーザー速度を前回の2倍 (12.0)
+                    if(this.typeId === 'laser') bullets.push(new LaserBullet(this.x, this.y, vx*12.0, vy*12.0, this.damage, this.info.color));
                     if(this.typeId === 'lightning') bullets.push(new LightningBullet(this.x, this.y, vx*2, vy*2, this.damage, this.info.color, this.chainScale));
                     if(this.typeId === 'blade') bullets.push(new BladeBullet(this.x, this.y, vx, vy, this.damage, this.info.color, this.bladeScale));
                 }
@@ -402,7 +402,8 @@
                         let angle = Math.atan2(target.y - this.y, target.x - this.x);
                         let vx = Math.cos(angle) * 6 * this.parent.bulletSpeed; let vy = Math.sin(angle) * 6 * this.parent.bulletSpeed;
                         bullets.push(new BasicBullet(this.x, this.y, vx, vy, this.parent.damage, this.parent.info.color));
-                        SE.shoot(); this.cooldown = 30;
+                        // ★ BITの発射間隔を半分（連射速度2倍）に設定
+                        SE.shoot(); this.cooldown = 15;
                     }
                 }
             }
@@ -435,8 +436,8 @@
         class LaserBullet extends Bullet { 
             constructor(x, y, vx, vy, dmg, col) { 
                 super(x, y, vx, vy, dmg, col); this.bounces = 3; this.hitEnemies = new Set(); 
-                // ★ レーザーの残像（長さ）も4倍にするため配列保持数を調整
-                this.history = []; this.historyLength = 60; 
+                // ★ レーザーの残像（長さ）を前回の2倍（120）に拡張
+                this.history = []; this.historyLength = 120; 
             } 
             update() { 
                 this.history.unshift({x: this.x, y: this.y}); if (this.history.length > this.historyLength) this.history.pop(); 
@@ -446,15 +447,28 @@
                 if (this.bounces < 0 || this.y > canvas.height) this.markedForDeletion = true; 
             } 
             draw() { 
-                if(this.history.length === 0) return; ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round'; 
-                ctx.strokeStyle = this.color; ctx.globalAlpha = 0.6; ctx.lineWidth = 8; 
-                ctx.beginPath(); ctx.moveTo(this.x, this.y); for(let p of this.history) ctx.lineTo(p.x, p.y); ctx.stroke(); 
-                ctx.strokeStyle = '#fff'; ctx.globalAlpha = 1.0; ctx.lineWidth = 3; 
-                ctx.beginPath(); ctx.moveTo(this.x, this.y); for(let p of this.history) ctx.lineTo(p.x, p.y); ctx.stroke(); ctx.restore(); 
+                if(this.history.length === 0) return; 
+                ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round'; 
+                ctx.strokeStyle = this.color; ctx.globalAlpha = 0.6; ctx.lineWidth = 16; 
+                ctx.beginPath(); ctx.moveTo(this.x, this.y); 
+                for(let p of this.history) ctx.lineTo(p.x, p.y); 
+                ctx.stroke(); 
+                ctx.strokeStyle = '#fff'; ctx.globalAlpha = 1.0; ctx.lineWidth = 6; 
+                ctx.beginPath(); ctx.moveTo(this.x, this.y); 
+                for(let p of this.history) ctx.lineTo(p.x, p.y); 
+                ctx.stroke(); 
+                ctx.strokeStyle = '#fff'; ctx.globalAlpha = 0.8; ctx.lineWidth = 2;
+                ctx.beginPath(); ctx.moveTo(this.x, this.y);
+                for(let i = 0; i < this.history.length; i += 2) { 
+                    let p = this.history[i]; let jitterX = (Math.random() - 0.5) * 20; let jitterY = (Math.random() - 0.5) * 20;
+                    ctx.lineTo(p.x + jitterX, p.y + jitterY);
+                }
+                ctx.stroke();
+                ctx.restore(); 
             } 
             onHit(enemy) { if(!this.hitEnemies.has(enemy)) { damageEnemy(enemy, this.damage); this.hitEnemies.add(enemy); } } 
         }
-        class LightningBullet extends Bullet { constructor(x,y,vx,vy,dmg,col, scale) { super(x,y,vx,vy,dmg,col); this.scale = scale; } onHit(enemy) { let current = enemy; let hitSet = new Set([enemy]); damageEnemy(current, this.damage); if (Math.random() < 0.50) current.paralyzeTimer = 60; for(let i=0; i<4; i++) { let next = getClosestEnemy(current.x, current.y, hitSet); if(next && Math.hypot(next.x - current.x, next.y - current.y) < 93.75 * this.scale) { effects.push(new LightningEffect(current.x, current.y, next.x, next.y)); damageEnemy(next, this.damage * 0.8); if (Math.random() < 0.50) next.paralyzeTimer = 60; hitSet.add(next); current = next; } else break; } this.markedForDeletion = true; } }
+        class LightningBullet extends Bullet { constructor(x,y,vx,vy,dmg,col, scale) { super(x,y,vx,vy,dmg,col); this.scale = scale; } onHit(enemy) { let current = enemy; let hitSet = new Set([enemy]); damageEnemy(current, this.damage); if (Math.random() < 0.50) current.paralyzeTimer = 60; for(let i=0; i<4; i++) { let next = getClosestEnemy(current.x, current.y, hitSet); if(next && Math.hypot(next.x - current.x, next.y - current.y) < 117.18 * this.scale) { effects.push(new LightningEffect(current.x, current.y, next.x, next.y)); damageEnemy(next, this.damage * 0.8); if (Math.random() < 0.50) next.paralyzeTimer = 60; hitSet.add(next); current = next; } else break; } this.markedForDeletion = true; } }
         class BladeBullet extends Bullet { constructor(x,y,vx,vy,dmg,col,scale){ super(x,y,vx,vy,dmg,col); this.state = 'moving'; this.life = 180; this.hitTimer = 0; this.scale = scale; this.radius = 15 * scale; } update() { if(this.state === 'moving') super.update(); else { this.life--; if(this.hitTimer > 0) this.hitTimer--; if(this.life <= 0) this.markedForDeletion = true; } } draw() { ctx.save(); ctx.translate(this.x, this.y); if(this.state === 'spinning') ctx.rotate(frameCount * 0.5); ctx.scale(this.scale, this.scale); drawGlow(0,0, 20, this.color, 0.2); ctx.strokeStyle = this.color; ctx.lineWidth = 3 / this.scale; ctx.beginPath(); ctx.moveTo(-15, -15); ctx.lineTo(15, 15); ctx.moveTo(15, -15); ctx.lineTo(-15, 15); ctx.stroke(); ctx.restore(); } onHit(enemy) { if(this.state === 'moving') this.state = 'spinning'; if(this.hitTimer <= 0) { damageEnemy(enemy, this.damage); this.hitTimer = 15; } } }
         class ExplosionEffect { constructor(x, y, radius, damage) { this.x = x; this.y = y; this.radius = radius; this.damage = damage; this.life = 15; this.maxLife = 15; this.markedForDeletion = false; if (this.damage > 0) { enemies.forEach(e => { if (Math.hypot(e.x - this.x, e.y - this.y) < this.radius) damageEnemy(e, this.damage, true); }); } } update() { this.life--; if(this.life <= 0) this.markedForDeletion = true; } draw() { ctx.globalAlpha = this.life / this.maxLife; ctx.fillStyle = '#f80'; ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI*2); ctx.fill(); ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(this.x, this.y, this.radius*0.6, 0, Math.PI*2); ctx.fill(); ctx.globalAlpha = 1.0; } }
         class LightningEffect { constructor(x1, y1, x2, y2) { this.x1 = x1; this.y1 = y1; this.x2 = x2; this.y2 = y2; this.life = 10; this.markedForDeletion = false; } update() { this.life--; if(this.life <= 0) this.markedForDeletion = true; } draw() { ctx.strokeStyle = '#ff0'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(this.x1, this.y1); let mx = (this.x1 + this.x2)/2 + (Math.random()-0.5)*30; let my = (this.y1 + this.y2)/2 + (Math.random()-0.5)*30; ctx.lineTo(mx, my); ctx.lineTo(this.x2, this.y2); ctx.stroke(); ctx.strokeStyle='#fff'; ctx.lineWidth=1; ctx.stroke(); } }
@@ -478,11 +492,7 @@
             onDeath() { } 
         }
         class NormalEnemy extends BaseEnemy { constructor() { super(20 + player.level * 5, 1 + Math.random()*0.5, 12, '#a0f'); } }
-        class SpeedEnemy extends BaseEnemy { 
-            // ★ スピード型のサイズを1.5倍に修正（9 -> 13.5）
-            constructor() { super(10 + player.level * 2, 2 + Math.random(), 13.5, '#0cf'); } 
-            drawShape() { ctx.beginPath(); ctx.moveTo(this.x, this.y + this.radius); ctx.lineTo(this.x - this.radius, this.y - this.radius); ctx.lineTo(this.x + this.radius, this.y - this.radius); ctx.fill(); } 
-        }
+        class SpeedEnemy extends BaseEnemy { constructor() { super(10 + player.level * 2, 2 + Math.random(), 13.5, '#0cf'); } drawShape() { ctx.beginPath(); ctx.moveTo(this.x, this.y + this.radius); ctx.lineTo(this.x - this.radius, this.y - this.radius); ctx.lineTo(this.x + this.radius, this.y - this.radius); ctx.fill(); } }
         class TankEnemy extends BaseEnemy { constructor() { super(80 + player.level * 15, 0.4 + Math.random()*0.3, 20, '#f24', 10); } drawShape() { ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI*2); ctx.fill(); } }
         class ZigzagEnemy extends BaseEnemy { constructor() { super(25 + player.level * 4, 0.8 + Math.random()*0.5, 14, '#fd0', 8); } moveLogic() { this.baseX += this.vx; this.baseY += this.vy; this.x = this.baseX + Math.cos(frameCount * 0.05) * 40; this.y = this.baseY; } drawShape() { ctx.beginPath(); ctx.moveTo(this.x, this.y - this.radius); ctx.lineTo(this.x + this.radius, this.y); ctx.lineTo(this.x, this.y + this.radius); ctx.lineTo(this.x - this.radius, this.y); ctx.fill(); } onDeath() { enemies.push(new MiniEnemy(this.x, this.y, -15)); enemies.push(new MiniEnemy(this.x, this.y, 15)); } }
         class MiniEnemy extends BaseEnemy { constructor(x, y, offset) { super(5 + player.level, 2.5, 6, '#ffa', 2); this.x = x + offset; this.y = y; let targetX = (canvas.width / 2) + (Math.random() * 80 - 40); let targetY = player.baseY; let angle = Math.atan2(targetY - this.y, targetX - this.x); this.vx = Math.cos(angle) * this.speed; this.vy = Math.sin(angle) * this.speed; } drawShape() { ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI*2); ctx.fill(); } }
@@ -543,7 +553,14 @@
         function update() {
             frameCount++; playTime++;
             let spawnRate = Math.max(3, Math.floor((100 - player.level * 4) / 4));
-            if (frameCount % spawnRate === 0) { let r = Math.random(); if (player.level > 2 && r < 0.2) enemies.push(new SpeedEnemy()); else if (player.level > 3 && r < 0.4) enemies.push(new TankEnemy()); else if (player.level > 4 && r < 0.6) enemies.push(new ZigzagEnemy()); else enemies.push(new NormalEnemy()); }
+            if (frameCount % spawnRate === 0) {
+                let r = Math.random();
+                if (player.level > 2 && r < 0.2) enemies.push(new SpeedEnemy());
+                else if (player.level > 3 && r < 0.4) enemies.push(new TankEnemy());
+                else if (player.level > 4 && r < 0.6) enemies.push(new ZigzagEnemy());
+                else enemies.push(new NormalEnemy());
+            }
+            
             if (frameCount > 0 && frameCount % 3600 === 0) { bossSpawnCount++; enemies.push(new BossEnemy(bossSpawnCount)); }
 
             activeWeapons.forEach(w => w.update()); options.forEach(o => o.update());
