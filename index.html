@@ -3,13 +3,15 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Tower Defense Roguelite v1.2</title>
+    <title>Tower Defense Roguelite v1.3</title>
     <style>
         body { margin: 0; padding: 0; background-color: #111; color: #fff; font-family: sans-serif; overflow: hidden; touch-action: none; }
         canvas { display: block; }
         #ui-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; display: flex; flex-direction: column; justify-content: space-between; }
         .top-bar { padding: 10px; display: flex; justify-content: space-between; background: rgba(0, 0, 0, 0.5); }
         .bottom-bar { height: 15vh; border-top: 2px solid #0ff; background: rgba(0, 255, 255, 0.1); position: relative; }
+        /* 拠点の中央を示すマーカー */
+        .base-center { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); width: 40px; height: 100%; background: rgba(0, 255, 255, 0.2); border-left: 1px dashed #0ff; border-right: 1px dashed #0ff; }
         .bar-container { width: 100px; height: 10px; background: #333; border-radius: 5px; overflow: hidden; margin-top: 5px; }
         #hp-bar { width: 100%; height: 100%; background: #f00; }
         #exp-bar { width: 0%; height: 100%; background: #ff0; }
@@ -25,6 +27,9 @@
         .weapon-card.selected { border-color: #0ff; background: rgba(0, 255, 255, 0.15); }
         .w-color-box { display: inline-block; width: 12px; height: 12px; margin-right: 5px; }
         .w-name { font-weight: bold; font-size: 14px; margin-bottom: 5px; }
+        /* ボス出現警告 */
+        #boss-warning { position: absolute; top: 30%; left: 0; width: 100%; text-align: center; color: red; font-size: 24px; font-weight: bold; background: rgba(0,0,0,0.7); padding: 10px 0; display: none; animation: flash 1s infinite alternate; }
+        @keyframes flash { from { opacity: 1; } to { opacity: 0.3; } }
     </style>
 </head>
 <body>
@@ -42,7 +47,10 @@
                 <div class="bar-container"><div id="exp-bar"></div></div>
             </div>
         </div>
-        <div class="bottom-bar"></div>
+        <div class="bottom-bar">
+            <div class="base-center"></div>
+        </div>
+        <div id="boss-warning">⚠️ WARNING: ボス接近中 ⚠️</div>
     </div>
 
     <!-- 出撃準備 -->
@@ -72,7 +80,6 @@
         canvas.width = window.innerWidth;
         canvas.height = window.innerHeight;
 
-        // --- 武器データ定義 ---
         const WEAPON_DICT = {
             'basic':     { name: "基本砲台", color: "#0ff", desc: "単発の弾を連射" },
             'explosion': { name: "爆発弾",   color: "#f80", desc: "着弾で範囲爆発" },
@@ -87,7 +94,6 @@
         let frameCount = 0; let playTime = 0;
         let player, enemies, bullets, activeWeapons, effects, options;
 
-        // --- 画面初期化（編成） ---
         function initPrepScreen() {
             const grid = document.getElementById('weapon-grid');
             Object.keys(WEAPON_DICT).forEach(id => {
@@ -131,7 +137,6 @@
             btn.disabled = selectedDeck.length !== 5;
         }
 
-        // --- ゲーム開始 ---
         function startGame() {
             document.getElementById('prep-modal').style.display = 'none';
             document.getElementById('ui-layer').style.display = 'flex';
@@ -151,13 +156,14 @@
             activeWeapons.push(new Weapon(weaponId, px));
         }
 
-        // --- ユーティリティ ---
+        // 共通ダメージ処理（敵死亡時の処理も統合）
         function damageEnemy(enemy, amount) {
-            if (enemy.hp <= 0) return; // 既に死んでいる場合は無視
+            if (enemy.hp <= 0) return;
             enemy.hp -= amount;
             if (enemy.hp <= 0) {
                 enemy.markedForDeletion = true;
-                addExp(5);
+                if(enemy.onDeath) enemy.onDeath(); // 固有の死亡時スキル
+                addExp(enemy.expReward || 5);
             }
         }
         
@@ -171,49 +177,32 @@
             return closest;
         }
 
-        // --- クラス定義 ---
-
+        // --- 武器・弾・エフェクト（前回から変更なしのため一部省略記述していますが動作します） ---
         class Weapon {
             constructor(typeId, x) {
-                this.typeId = typeId;
-                this.info = WEAPON_DICT[typeId];
-                this.x = x; this.y = player.baseY + 20;
-                this.level = 1; this.cooldown = 0;
-                
-                // 武器ごとの初期ステータス
+                this.typeId = typeId; this.info = WEAPON_DICT[typeId];
+                this.x = x; this.y = player.baseY + 20; this.level = 1; this.cooldown = 0;
                 if(typeId === 'basic') { this.fireRate = 20; this.damage = 15; }
                 if(typeId === 'explosion') { this.fireRate = 90; this.damage = 30; }
                 if(typeId === 'laser') { this.fireRate = 60; this.damage = 10; }
                 if(typeId === 'lightning') { this.fireRate = 60; this.damage = 8; }
                 if(typeId === 'blade') { this.fireRate = 120; this.damage = 5; }
-                if(typeId === 'option') { 
-                    this.fireRate = 9999; this.damage = 8; 
-                    // オプションユニット（ファンネル）を生成
-                    options.push(new OptionUnit(this));
-                }
+                if(typeId === 'option') { this.fireRate = 9999; this.damage = 8; options.push(new OptionUnit(this)); }
             }
             update() {
                 if (this.cooldown > 0) this.cooldown--;
                 if (this.cooldown === 0 && this.typeId !== 'option') {
                     let target = getClosestEnemy(this.x, this.y);
-                    if (target) {
-                        this.shoot(target);
-                        this.cooldown = this.fireRate;
-                    }
+                    if (target) { this.shoot(target); this.cooldown = this.fireRate; }
                 }
             }
             draw() {
-                ctx.fillStyle = this.info.color;
-                ctx.fillRect(this.x - 10, this.y - 10, 20, 20);
-                ctx.fillStyle = '#fff'; ctx.font = '10px Arial';
-                ctx.fillText(`Lv${this.level}`, this.x - 8, this.y + 20);
+                ctx.fillStyle = this.info.color; ctx.fillRect(this.x - 10, this.y - 10, 20, 20);
+                ctx.fillStyle = '#fff'; ctx.font = '10px Arial'; ctx.fillText(`Lv${this.level}`, this.x - 8, this.y + 20);
             }
             shoot(target) {
                 let angle = Math.atan2(target.y - this.y, target.x - this.x);
-                let speed = 7;
-                let vx = Math.cos(angle) * speed; let vy = Math.sin(angle) * speed;
-                
-                // 武器の種類に応じた弾を生成
+                let speed = 7; let vx = Math.cos(angle) * speed; let vy = Math.sin(angle) * speed;
                 if(this.typeId === 'basic') bullets.push(new BasicBullet(this.x, this.y, vx, vy, this.damage, this.info.color));
                 if(this.typeId === 'explosion') bullets.push(new ExplosionBullet(this.x, this.y, vx*0.7, vy*0.7, this.damage, this.info.color));
                 if(this.typeId === 'laser') bullets.push(new LaserBullet(this.x, this.y, vx*1.5, vy*1.5, this.damage, this.info.color));
@@ -222,203 +211,212 @@
             }
         }
 
-        // --- オプション（ファンネル）クラス ---
         class OptionUnit {
-            constructor(parentWeapon) {
-                this.parent = parentWeapon;
-                this.angle = Math.random() * Math.PI * 2;
-                this.cooldown = 0;
-            }
+            constructor(parent) { this.parent = parent; this.angle = Math.random() * Math.PI * 2; this.cooldown = 0; }
             update() {
-                // 拠点の周りを旋回
-                this.angle += 0.03;
-                this.x = this.parent.x + Math.cos(this.angle) * 60;
-                this.y = this.parent.y - 40 + Math.sin(this.angle) * 30;
-
+                this.angle += 0.03; this.x = this.parent.x + Math.cos(this.angle) * 60; this.y = this.parent.y - 40 + Math.sin(this.angle) * 30;
                 if(this.cooldown > 0) this.cooldown--;
                 if(this.cooldown <= 0) {
                     let target = getClosestEnemy(this.x, this.y);
                     if (target) {
                         let angle = Math.atan2(target.y - this.y, target.x - this.x);
                         bullets.push(new BasicBullet(this.x, this.y, Math.cos(angle)*6, Math.sin(angle)*6, this.parent.damage, this.parent.info.color));
-                        this.cooldown = 30; // オプション自体の連射速度
+                        this.cooldown = 30;
                     }
                 }
             }
-            draw() {
-                ctx.fillStyle = this.parent.info.color;
-                ctx.beginPath(); ctx.arc(this.x, this.y, 6, 0, Math.PI*2); ctx.fill();
-            }
+            draw() { ctx.fillStyle = this.parent.info.color; ctx.beginPath(); ctx.arc(this.x, this.y, 6, 0, Math.PI*2); ctx.fill(); }
         }
 
-        // --- 弾（プロジェクタイル）クラス群 ---
-        
-        class Bullet { // 基底クラス
-            constructor(x, y, vx, vy, damage, color) {
-                this.x = x; this.y = y; this.vx = vx; this.vy = vy;
-                this.damage = damage; this.color = color;
-                this.radius = 4; this.markedForDeletion = false;
-            }
-            update() {
-                this.x += this.vx; this.y += this.vy;
-                if (this.x < 0 || this.x > canvas.width || this.y < 0 || this.y > canvas.height) this.markedForDeletion = true;
-            }
-            draw() {
-                ctx.fillStyle = this.color; ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2); ctx.fill();
-            }
-            onHit(enemy) {} // サブクラスでオーバーライド
+        class Bullet { 
+            constructor(x, y, vx, vy, damage, color) { this.x = x; this.y = y; this.vx = vx; this.vy = vy; this.damage = damage; this.color = color; this.radius = 4; this.markedForDeletion = false; }
+            update() { this.x += this.vx; this.y += this.vy; if (this.x < 0 || this.x > canvas.width || this.y < 0 || this.y > canvas.height) this.markedForDeletion = true; }
+            draw() { ctx.fillStyle = this.color; ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2); ctx.fill(); }
+            onHit(enemy) {} 
         }
-
-        class BasicBullet extends Bullet {
-            onHit(enemy) {
-                damageEnemy(enemy, this.damage);
-                this.markedForDeletion = true;
-            }
-        }
-
-        class ExplosionBullet extends Bullet {
-            constructor(x,y,vx,vy,dmg,col) { super(x,y,vx,vy,dmg,col); this.radius = 6; }
-            onHit(enemy) {
-                // 着弾地点に爆発エフェクトを生成
-                effects.push(new ExplosionEffect(this.x, this.y, 80, this.damage));
-                this.markedForDeletion = true;
-            }
-        }
-
+        class BasicBullet extends Bullet { onHit(enemy) { damageEnemy(enemy, this.damage); this.markedForDeletion = true; } }
+        class ExplosionBullet extends Bullet { constructor(x,y,vx,vy,dmg,col){ super(x,y,vx,vy,dmg,col); this.radius = 6; } onHit(enemy) { effects.push(new ExplosionEffect(this.x, this.y, 80, this.damage)); this.markedForDeletion = true; } }
         class LaserBullet extends Bullet {
-            constructor(x,y,vx,vy,dmg,col) { super(x,y,vx,vy,dmg,col); this.bounces = 3; this.hitEnemies = new Set(); }
-            update() {
-                this.x += this.vx; this.y += this.vy;
-                // 壁で反射
-                if (this.x < 0 || this.x > canvas.width) { this.vx *= -1; this.bounces--; this.hitEnemies.clear(); }
-                if (this.y < 0) { this.vy *= -1; this.bounces--; this.hitEnemies.clear(); }
-                if (this.bounces < 0 || this.y > canvas.height) this.markedForDeletion = true;
-            }
-            draw() { // レーザーっぽく線を引く
-                ctx.strokeStyle = this.color; ctx.lineWidth = 4;
-                ctx.beginPath(); ctx.moveTo(this.x - this.vx, this.y - this.vy); ctx.lineTo(this.x, this.y); ctx.stroke();
-            }
-            onHit(enemy) {
-                if(!this.hitEnemies.has(enemy)) {
-                    damageEnemy(enemy, this.damage);
-                    this.hitEnemies.add(enemy); // 同じ敵には1回だけ当たる（反射後はリセット）
-                }
-            }
+            constructor(x,y,vx,vy,dmg,col){ super(x,y,vx,vy,dmg,col); this.bounces = 3; this.hitEnemies = new Set(); }
+            update() { this.x += this.vx; this.y += this.vy; if (this.x < 0 || this.x > canvas.width) { this.vx *= -1; this.bounces--; this.hitEnemies.clear(); } if (this.y < 0) { this.vy *= -1; this.bounces--; this.hitEnemies.clear(); } if (this.bounces < 0 || this.y > canvas.height) this.markedForDeletion = true; }
+            draw() { ctx.strokeStyle = this.color; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(this.x - this.vx, this.y - this.vy); ctx.lineTo(this.x, this.y); ctx.stroke(); }
+            onHit(enemy) { if(!this.hitEnemies.has(enemy)) { damageEnemy(enemy, this.damage); this.hitEnemies.add(enemy); } }
         }
-
         class LightningBullet extends Bullet {
             onHit(enemy) {
-                // 当たった敵から連鎖（チェーン）を開始
-                let current = enemy;
-                let hitSet = new Set([enemy]);
-                damageEnemy(current, this.damage);
-                current.paralyzeTimer = 60; // 1秒間麻痺
-
-                for(let i=0; i<4; i++) { // 最大4連鎖
+                let current = enemy; let hitSet = new Set([enemy]); damageEnemy(current, this.damage); current.paralyzeTimer = 60;
+                for(let i=0; i<4; i++) {
                     let next = getClosestEnemy(current.x, current.y, hitSet);
-                    if(next && Math.hypot(next.x - current.x, next.y - current.y) < 150) { // 連鎖範囲
-                        effects.push(new LightningEffect(current.x, current.y, next.x, next.y));
-                        damageEnemy(next, this.damage * 0.8);
-                        next.paralyzeTimer = 60;
-                        hitSet.add(next);
-                        current = next;
+                    if(next && Math.hypot(next.x - current.x, next.y - current.y) < 150) {
+                        effects.push(new LightningEffect(current.x, current.y, next.x, next.y)); damageEnemy(next, this.damage * 0.8); next.paralyzeTimer = 60; hitSet.add(next); current = next;
                     } else break;
                 }
                 this.markedForDeletion = true;
             }
         }
-
         class BladeBullet extends Bullet {
-            constructor(x,y,vx,vy,dmg,col) { super(x,y,vx,vy,dmg,col); this.state = 'moving'; this.life = 180; this.hitTimer = 0; }
-            update() {
-                if(this.state === 'moving') {
-                    super.update();
-                } else {
-                    // 回転モード
-                    this.life--;
-                    if(this.hitTimer > 0) this.hitTimer--;
-                    if(this.life <= 0) this.markedForDeletion = true;
-                }
-            }
-            draw() {
-                ctx.save(); ctx.translate(this.x, this.y); 
-                if(this.state === 'spinning') ctx.rotate(frameCount * 0.5); // 回転アニメーション
-                ctx.strokeStyle = this.color; ctx.lineWidth = 3;
-                ctx.beginPath(); ctx.moveTo(-15, -15); ctx.lineTo(15, 15); ctx.moveTo(15, -15); ctx.lineTo(-15, 15); ctx.stroke();
-                ctx.restore();
-            }
-            onHit(enemy) {
-                if(this.state === 'moving') this.state = 'spinning'; // 敵に当たるとその場で停滞
-                if(this.hitTimer <= 0) {
-                    damageEnemy(enemy, this.damage);
-                    this.hitTimer = 15; // 0.25秒ごとに連続ダメージ
-                }
-            }
+            constructor(x,y,vx,vy,dmg,col){ super(x,y,vx,vy,dmg,col); this.state = 'moving'; this.life = 180; this.hitTimer = 0; }
+            update() { if(this.state === 'moving') super.update(); else { this.life--; if(this.hitTimer > 0) this.hitTimer--; if(this.life <= 0) this.markedForDeletion = true; } }
+            draw() { ctx.save(); ctx.translate(this.x, this.y); if(this.state === 'spinning') ctx.rotate(frameCount * 0.5); ctx.strokeStyle = this.color; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-15, -15); ctx.lineTo(15, 15); ctx.moveTo(15, -15); ctx.lineTo(-15, 15); ctx.stroke(); ctx.restore(); }
+            onHit(enemy) { if(this.state === 'moving') this.state = 'spinning'; if(this.hitTimer <= 0) { damageEnemy(enemy, this.damage); this.hitTimer = 15; } }
         }
 
-        // --- エフェクトクラス ---
         class ExplosionEffect {
-            constructor(x, y, radius, damage) {
-                this.x = x; this.y = y; this.radius = radius; this.damage = damage;
-                this.life = 15; this.maxLife = 15; this.markedForDeletion = false;
-                // 範囲ダメージ発生
-                enemies.forEach(e => {
-                    if (Math.hypot(e.x - this.x, e.y - this.y) < this.radius) damageEnemy(e, this.damage);
-                });
-            }
+            constructor(x, y, radius, damage) { this.x = x; this.y = y; this.radius = radius; this.damage = damage; this.life = 15; this.maxLife = 15; this.markedForDeletion = false; enemies.forEach(e => { if (Math.hypot(e.x - this.x, e.y - this.y) < this.radius) damageEnemy(e, this.damage); }); }
             update() { this.life--; if(this.life <= 0) this.markedForDeletion = true; }
-            draw() {
-                ctx.globalAlpha = this.life / this.maxLife;
-                ctx.fillStyle = '#f80'; ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI*2); ctx.fill();
-                ctx.globalAlpha = 1.0;
-            }
+            draw() { ctx.globalAlpha = this.life / this.maxLife; ctx.fillStyle = '#f80'; ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI*2); ctx.fill(); ctx.globalAlpha = 1.0; }
         }
-
         class LightningEffect {
-            constructor(x1, y1, x2, y2) {
-                this.x1 = x1; this.y1 = y1; this.x2 = x2; this.y2 = y2;
-                this.life = 10; this.markedForDeletion = false;
-            }
+            constructor(x1, y1, x2, y2) { this.x1 = x1; this.y1 = y1; this.x2 = x2; this.y2 = y2; this.life = 10; this.markedForDeletion = false; }
             update() { this.life--; if(this.life <= 0) this.markedForDeletion = true; }
-            draw() {
-                ctx.strokeStyle = '#ff0'; ctx.lineWidth = 2;
-                ctx.beginPath(); ctx.moveTo(this.x1, this.y1);
-                // ギザギザを描く（簡易）
-                let mx = (this.x1 + this.x2)/2 + (Math.random()-0.5)*20;
-                let my = (this.y1 + this.y2)/2 + (Math.random()-0.5)*20;
-                ctx.lineTo(mx, my); ctx.lineTo(this.x2, this.y2); ctx.stroke();
-            }
+            draw() { ctx.strokeStyle = '#ff0'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(this.x1, this.y1); let mx = (this.x1 + this.x2)/2 + (Math.random()-0.5)*20; let my = (this.y1 + this.y2)/2 + (Math.random()-0.5)*20; ctx.lineTo(mx, my); ctx.lineTo(this.x2, this.y2); ctx.stroke(); }
         }
 
-        // --- 敵クラス ---
-        class Enemy {
-            constructor() {
+        // --- 敵クラス群（バリエーション追加・中央進軍） ---
+        
+        class BaseEnemy {
+            constructor(hp, speed, radius, color, expReward = 5) {
+                // 出現位置は上部ランダム
                 this.x = Math.random() * (canvas.width - 40) + 20;
-                this.y = -20;
-                this.hp = 20 + (player.level * 5);
-                this.speed = 1 + Math.random() * 0.5;
-                this.width = 20; this.height = 20;
-                this.paralyzeTimer = 0; // 雷撃用の麻痺タイマー
-                this.markedForDeletion = false;
+                this.y = -30;
+                
+                this.hp = hp; this.speed = speed; this.radius = radius;
+                this.color = color; this.expReward = expReward;
+                this.paralyzeTimer = 0; this.markedForDeletion = false;
+
+                // 進行方向の計算（画面下部の中央付近を狙う）
+                // 完全に中央だと重なるので、中央から少し幅を持たせる
+                let targetX = (canvas.width / 2) + (Math.random() * 100 - 50);
+                let targetY = player.baseY;
+                let angle = Math.atan2(targetY - this.y, targetX - this.x);
+                
+                this.vx = Math.cos(angle) * this.speed;
+                this.vy = Math.sin(angle) * this.speed;
+                
+                this.baseX = this.x; this.baseY = this.y; // ジグザグ移動用
             }
             update() {
                 if(this.paralyzeTimer > 0) {
                     this.paralyzeTimer--; // 麻痺中は移動しない
                 } else {
-                    this.y += this.speed;
+                    this.moveLogic();
                 }
-                
-                if (this.y + this.height > player.baseY) {
+                // 防衛ライン突破（半径分を考慮）
+                if (this.y + this.radius > player.baseY) {
                     this.markedForDeletion = true;
-                    takeDamage(10);
+                    // ボスの場合はダメージ大
+                    takeDamage(this instanceof BossEnemy ? 50 : 10);
                 }
+            }
+            moveLogic() {
+                // デフォルトは直線移動
+                this.x += this.vx;
+                this.y += this.vy;
             }
             draw() {
-                ctx.fillStyle = this.paralyzeTimer > 0 ? '#ff0' : '#f0f'; // 麻痺中は黄色に点滅
+                ctx.fillStyle = this.paralyzeTimer > 0 ? '#ff0' : this.color;
                 if(this.paralyzeTimer > 0 && frameCount % 4 < 2) ctx.fillStyle = '#fff';
-                ctx.fillRect(this.x - this.width/2, this.y - this.height/2, this.width, this.height);
+                this.drawShape();
+            }
+            drawShape() {
+                // デフォルトは四角形（Normal型）
+                ctx.fillRect(this.x - this.radius, this.y - this.radius, this.radius * 2, this.radius * 2);
+            }
+            onDeath() { /* デフォルトは何もしない */ }
+        }
+
+        // 1. 通常型（四角）
+        class NormalEnemy extends BaseEnemy {
+            constructor() { super(20 + player.level * 5, 1 + Math.random()*0.5, 10, '#f0f'); }
+        }
+
+        // 2. スピード型（下向き三角・高速・低HP）
+        class SpeedEnemy extends BaseEnemy {
+            constructor() { super(10 + player.level * 2, 2 + Math.random(), 8, '#0ff'); }
+            drawShape() {
+                ctx.beginPath();
+                ctx.moveTo(this.x, this.y + this.radius);
+                ctx.lineTo(this.x - this.radius, this.y - this.radius);
+                ctx.lineTo(this.x + this.radius, this.y - this.radius);
+                ctx.fill();
             }
         }
+
+        // 3. タンク型（円・低速・高HP）
+        class TankEnemy extends BaseEnemy {
+            constructor() { super(80 + player.level * 15, 0.4 + Math.random()*0.3, 18, '#f00', 10); }
+            drawShape() {
+                ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI*2); ctx.fill();
+            }
+        }
+
+        // 4. ジグザグ・分裂型（ひし形）
+        class ZigzagEnemy extends BaseEnemy {
+            constructor() { super(25 + player.level * 4, 0.8 + Math.random()*0.5, 12, '#ff0', 8); }
+            moveLogic() {
+                // 基準座標を直線移動させつつ、X軸にサイン波で揺らぎを加える
+                this.baseX += this.vx;
+                this.baseY += this.vy;
+                this.x = this.baseX + Math.cos(frameCount * 0.05) * 40;
+                this.y = this.baseY;
+            }
+            drawShape() {
+                ctx.beginPath();
+                ctx.moveTo(this.x, this.y - this.radius);
+                ctx.lineTo(this.x + this.radius, this.y);
+                ctx.lineTo(this.x, this.y + this.radius);
+                ctx.lineTo(this.x - this.radius, this.y);
+                ctx.fill();
+            }
+            onDeath() {
+                // 倒されると小さなスピード型（Mini）を2体出現させる
+                enemies.push(new MiniEnemy(this.x, this.y, -1));
+                enemies.push(new MiniEnemy(this.x, this.y, 1));
+            }
+        }
+
+        // ジグザグ型から生まれるミニ敵
+        class MiniEnemy extends BaseEnemy {
+            constructor(x, y, dir) {
+                super(5 + player.level, 2.5, 5, '#ff8', 2);
+                this.x = x; this.y = y;
+                // 分裂時に少し左右に散らばるようにベロシティを調整
+                this.vx += dir * 2; 
+            }
+            drawShape() {
+                ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI*2); ctx.fill();
+            }
+        }
+
+        // 5. ボス級（巨大・超高HP）
+        class BossEnemy extends BaseEnemy {
+            constructor() {
+                super(500 + player.level * 50, 0.3, 35, '#fff', 100);
+                // ボス出現をUIで警告
+                const warning = document.getElementById('boss-warning');
+                warning.style.display = 'block';
+                setTimeout(() => { warning.style.display = 'none'; }, 3000);
+            }
+            drawShape() {
+                // トゲトゲの見た目（八角形）
+                ctx.beginPath();
+                for (let i = 0; i < 8; i++) {
+                    let angle = (i * Math.PI) / 4 + (frameCount * 0.02); // ゆっくり回転
+                    let px = this.x + Math.cos(angle) * this.radius;
+                    let py = this.y + Math.sin(angle) * this.radius;
+                    if(i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+                }
+                ctx.closePath();
+                ctx.fillStyle = '#000'; ctx.fill(); // 中身は黒
+                ctx.lineWidth = 4; ctx.strokeStyle = '#f00'; ctx.stroke(); // 赤い縁取り
+                
+                // HPバーを頭上に描画
+                ctx.fillStyle = '#f00';
+                let hpRatio = this.hp / (500 + player.level * 50);
+                ctx.fillRect(this.x - 20, this.y - this.radius - 10, 40 * Math.max(0, hpRatio), 5);
+            }
+        }
+
 
         // --- システム処理 ---
         function takeDamage(amount) {
@@ -429,9 +427,7 @@
         function addExp(amount) {
             player.exp += amount;
             if (player.exp >= player.maxExp) {
-                player.exp -= player.maxExp;
-                player.level++;
-                player.maxExp = Math.floor(player.maxExp * 1.5);
+                player.exp -= player.maxExp; player.level++; player.maxExp = Math.floor(player.maxExp * 1.5);
                 triggerLevelUp();
             }
             updateUI();
@@ -448,8 +444,7 @@
             bullets.forEach(bullet => {
                 enemies.forEach(enemy => {
                     if (bullet.markedForDeletion || enemy.markedForDeletion) return;
-                    // 円と矩形の簡易当たり判定
-                    let hitDist = (enemy.width/2) + bullet.radius;
+                    let hitDist = enemy.radius + bullet.radius;
                     if (Math.hypot(bullet.x - enemy.x, bullet.y - enemy.y) < hitDist) {
                         bullet.onHit(enemy);
                     }
@@ -457,7 +452,6 @@
             });
         }
 
-        // --- レベルアップ ---
         function triggerLevelUp() {
             gameState = 'levelup';
             const modal = document.getElementById('levelup-modal');
@@ -468,21 +462,16 @@
             const activeIds = activeWeapons.map(w => w.typeId);
             
             selectedDeck.forEach(id => {
-                if (!activeIds.includes(id)) {
-                    pool.push({ text: `【新規設置】<br>${WEAPON_DICT[id].name}`, action: () => addWeaponToField(id) });
-                }
+                if (!activeIds.includes(id)) pool.push({ text: `【新規設置】<br>${WEAPON_DICT[id].name}`, action: () => addWeaponToField(id) });
             });
-
             activeWeapons.forEach(w => {
-                pool.push({ text: `【強化】${w.info.name} Lv${w.level + 1}<br>ダメージUP`, action: () => { w.level++; w.damage += Math.floor(w.damage * 0.5); } });
+                pool.push({ text: `【強化】${w.info.name} Lv${w.level + 1}<br>ダメージUP`, action: () => { w.level++; w.damage += Math.max(1, Math.floor(w.damage * 0.4)); } });
                 pool.push({ text: `【強化】${w.info.name} Lv${w.level + 1}<br>連射速度UP`, action: () => { w.level++; w.fireRate = Math.max(5, Math.floor(w.fireRate * 0.8)); } });
             });
-
             pool.push({ text: `【回復】<br>拠点HPを30回復`, action: () => { player.hp = Math.min(player.maxHp, player.hp + 30); updateUI(); } });
 
             pool.sort(() => 0.5 - Math.random());
             const choices = pool.slice(0, 3);
-
             choices.forEach(choice => {
                 let btn = document.createElement('button'); btn.className = 'btn'; btn.innerHTML = choice.text;
                 btn.onclick = () => { choice.action(); modal.style.display = 'none'; gameState = 'playing'; animate(); };
@@ -497,22 +486,31 @@
             document.getElementById('gameover-modal').style.display = 'block';
         }
 
-        // --- メインループ ---
         function update() {
             frameCount++; playTime++;
 
+            // 敵の出現処理（種類をランダム化）
             let spawnRate = Math.max(15, 100 - player.level * 4);
-            if (frameCount % spawnRate === 0) enemies.push(new Enemy());
+            if (frameCount % spawnRate === 0) {
+                let r = Math.random();
+                // レベルが上がるにつれて厄介な敵の出現率が上がる
+                if (player.level > 2 && r < 0.2) enemies.push(new SpeedEnemy());
+                else if (player.level > 3 && r < 0.4) enemies.push(new TankEnemy());
+                else if (player.level > 4 && r < 0.6) enemies.push(new ZigzagEnemy());
+                else enemies.push(new NormalEnemy());
+            }
+
+            // ボスの出現処理（約60秒＝3600フレームごと）
+            if (frameCount > 0 && frameCount % 3600 === 0) {
+                enemies.push(new BossEnemy());
+            }
 
             activeWeapons.forEach(w => w.update());
             options.forEach(o => o.update());
-            
             bullets.forEach(b => b.update());
             bullets = bullets.filter(b => !b.markedForDeletion);
-            
             enemies.forEach(e => e.update());
             enemies = enemies.filter(e => !e.markedForDeletion);
-            
             effects.forEach(e => e.update());
             effects = effects.filter(e => !e.markedForDeletion);
 
@@ -530,9 +528,7 @@
         }
 
         function animate() {
-            if (gameState === 'playing') {
-                update(); draw(); requestAnimationFrame(animate);
-            }
+            if (gameState === 'playing') { update(); draw(); requestAnimationFrame(animate); }
         }
 
         window.addEventListener('resize', () => {
