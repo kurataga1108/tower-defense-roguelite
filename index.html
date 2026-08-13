@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Tower Defense Roguelite</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #111;
+            color: #fff;
+            font-family: 'Helvetica Neue', Arial, sans-serif;
+            overflow: hidden; /* スクロール禁止 */
+            touch-action: none; /* スワイプなどのブラウザ標準動作を禁止 */
+        }
+        canvas {
+            display: block;
+        }
+        /* UIオーバーレイ */
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none; /* UIの隙間からキャンバスを触れるように */
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+        .top-bar {
+            padding: 10px;
+            display: flex;
+            justify-content: space-between;
+            background: rgba(0, 0, 0, 0.5);
+        }
+        .bottom-bar {
+            height: 15vh; /* 画面下部15%を防衛ラインに */
+            border-top: 2px solid #0ff;
+            background: rgba(0, 255, 255, 0.1);
+            position: relative;
+        }
+        /* プログレスバー */
+        .bar-container {
+            width: 100px;
+            height: 10px;
+            background: #333;
+            border-radius: 5px;
+            overflow: hidden;
+            margin-top: 5px;
+        }
+        #hp-bar { width: 100%; height: 100%; background: #f00; }
+        #exp-bar { width: 0%; height: 100%; background: #ff0; }
+        
+        /* ポップアップ画面（レベルアップ・ゲームオーバー） */
+        .modal {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(20, 20, 20, 0.95);
+            border: 1px solid #0ff;
+            padding: 20px;
+            border-radius: 10px;
+            text-align: center;
+            pointer-events: auto; /* ボタンを押せるように */
+            display: none;
+            width: 80%;
+            max-width: 300px;
+        }
+        .modal h2 { margin-top: 0; color: #0ff; }
+        .choice-btn {
+            display: block;
+            width: 100%;
+            padding: 15px;
+            margin: 10px 0;
+            background: #222;
+            color: #fff;
+            border: 1px solid #0ff;
+            border-radius: 5px;
+            font-size: 16px;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        .choice-btn:active { background: #0ff; color: #000; }
+    </style>
+</head>
+<body>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <div id="ui-layer">
+        <div class="top-bar">
+            <div>
+                <div>HP: <span id="hp-text">100</span>/100</div>
+                <div class="bar-container"><div id="hp-bar"></div></div>
+            </div>
+            <div>
+                <div>Lv: <span id="level-text">1</span></div>
+                <div class="bar-container"><div id="exp-bar"></div></div>
+            </div>
+        </div>
+        <div class="bottom-bar"></div>
+    </div>
+
+    <!-- レベルアップ画面 -->
+    <div id="levelup-modal" class="modal">
+        <h2>LEVEL UP!</h2>
+        <div id="choices-container"></div>
+    </div>
+
+    <!-- ゲームオーバー画面 -->
+    <div id="gameover-modal" class="modal">
+        <h2 style="color:#f00;">GAME OVER</h2>
+        <p>生存時間: <span id="result-time">0</span>秒</p>
+        <button class="choice-btn" onclick="location.reload()">再挑戦</button>
+    </div>
+
+    <script>
+        // --- 1. 初期設定 ---
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+
+        // ゲームの状態管理
+        let gameState = 'playing'; // 'playing', 'levelup', 'gameover'
+        let frameCount = 0;
+        let playTime = 0;
+
+        // プレイヤーのステータス
+        let player = {
+            hp: 100,
+            maxHp: 100,
+            exp: 0,
+            maxExp: 10,
+            level: 1,
+            baseY: canvas.height * 0.85 // 画面下部15%が防衛ライン
+        };
+
+        // 配列管理
+        let enemies = [];
+        let bullets = [];
+        let activeWeapons = [];
+
+        // --- 2. クラス定義 ---
+        
+        // 武器クラス（拠点に配置される）
+        class Weapon {
+            constructor(x) {
+                this.x = x;
+                this.y = player.baseY + 20; // 防衛ラインの中に配置
+                this.damage = 10;
+                this.fireRate = 60; // 何フレームに1回撃つか
+                this.cooldown = 0;
+                this.range = 300; // 索敵範囲
+                this.level = 1;
+            }
+
+            update() {
+                if (this.cooldown > 0) this.cooldown--;
+                
+                if (this.cooldown === 0) {
+                    let target = this.findTarget();
+                    if (target) {
+                        this.shoot(target);
+                        this.cooldown = this.fireRate;
+                    }
+                }
+            }
+
+            draw() {
+                ctx.fillStyle = '#0ff';
+                ctx.fillRect(this.x - 10, this.y - 10, 20, 20); // 砲台を図形で表現
+            }
+
+            findTarget() {
+                // 最も近い敵を探す
+                let closest = null;
+                let minDist = this.range;
+                for (let enemy of enemies) {
+                    let dist = Math.hypot(enemy.x - this.x, enemy.y - this.y);
+                    if (dist < minDist) {
+                        minDist = dist;
+                        closest = enemy;
+                    }
+                }
+                return closest;
+            }
+
+            shoot(target) {
+                // 敵に向かって弾を発射
+                let angle = Math.atan2(target.y - this.y, target.x - this.x);
+                let speed = 7;
+                bullets.push(new Bullet(this.x, this.y, Math.cos(angle) * speed, Math.sin(angle) * speed, this.damage));
+            }
+        }
+
+        // 弾クラス
+        class Bullet {
+            constructor(x, y, vx, vy, damage) {
+                this.x = x;
+                this.y = y;
+                this.vx = vx;
+                this.vy = vy;
+                this.damage = damage;
+                this.radius = 4;
+                this.markedForDeletion = false;
+            }
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                // 画面外に出たら消す
+                if (this.x < 0 || this.x > canvas.width || this.y < 0 || this.y > canvas.height) {
+                    this.markedForDeletion = true;
+                }
+            }
+            draw() {
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fillStyle = '#fff';
+                ctx.fill();
+            }
+        }
+
+        // 敵クラス
+        class Enemy {
+            constructor() {
+                this.x = Math.random() * (canvas.width - 40) + 20; // 横幅ランダム
+                this.y = -20; // 画面上部から
+                this.hp = 20 + (player.level * 5); // レベルに応じてHP増加
+                this.speed = 1 + Math.random() * 0.5;
+                this.width = 20;
+                this.height = 20;
+                this.markedForDeletion = false;
+            }
+            update() {
+                this.y += this.speed;
+                // 防衛ラインに到達
+                if (this.y + this.height > player.baseY) {
+                    this.markedForDeletion = true;
+                    takeDamage(10);
+                }
+            }
+            draw() {
+                ctx.fillStyle = '#f0f'; // ネオンピンクの四角形
+                ctx.fillRect(this.x - this.width/2, this.y - this.height/2, this.width, this.height);
+            }
+        }
+
+        // --- 3. システム処理 ---
+
+        // 初期武器を中央に配置
+        activeWeapons.push(new Weapon(canvas.width / 2));
+
+        function takeDamage(amount) {
+            player.hp -= amount;
+            document.getElementById('hp-text').innerText = Math.max(0, player.hp);
+            document.getElementById('hp-bar').style.width = Math.max(0, (player.hp / player.maxHp) * 100) + '%';
+            if (player.hp <= 0 && gameState === 'playing') {
+                gameOver();
+            }
+        }
+
+        function addExp(amount) {
+            player.exp += amount;
+            if (player.exp >= player.maxExp) {
+                // レベルアップ処理へ
+                player.exp -= player.maxExp;
+                player.level++;
+                player.maxExp = Math.floor(player.maxExp * 1.5); // 次の必要経験値を増やす
+                
+                document.getElementById('level-text').innerText = player.level;
+                triggerLevelUp();
+            }
+            document.getElementById('exp-bar').style.width = (player.exp / player.maxExp * 100) + '%';
+        }
+
+        // 衝突判定（弾と敵）
+        function checkCollisions() {
+            bullets.forEach(bullet => {
+                enemies.forEach(enemy => {
+                    if (bullet.markedForDeletion || enemy.markedForDeletion) return;
+                    
+                    // 簡単な円と矩形の当たり判定
+                    if (bullet.x > enemy.x - enemy.width/2 && bullet.x < enemy.x + enemy.width/2 &&
+                        bullet.y > enemy.y - enemy.height/2 && bullet.y < enemy.y + enemy.height/2) {
+                        
+                        enemy.hp -= bullet.damage;
+                        bullet.markedForDeletion = true;
+                        
+                        if (enemy.hp <= 0) {
+                            enemy.markedForDeletion = true;
+                            addExp(5); // 経験値獲得
+                        }
+                    }
+                });
+            });
+        }
+
+        // --- 4. UI・進行管理 ---
+
+        function triggerLevelUp() {
+            gameState = 'levelup';
+            const modal = document.getElementById('levelup-modal');
+            const container = document.getElementById('choices-container');
+            container.innerHTML = ''; // 選択肢をクリア
+
+            // ランダムな3択を生成（プロトタイプ用の簡単なもの）
+            const options = [
+                { text: "武器を追加（横に配置）", action: () => { activeWeapons.push(new Weapon(Math.random() * canvas.width)); } },
+                { text: "全武器のダメージ+5", action: () => { activeWeapons.forEach(w => w.damage += 5); } },
+                { text: "全武器の連射速度UP", action: () => { activeWeapons.forEach(w => w.fireRate = Math.max(10, w.fireRate - 10)); } },
+                { text: "拠点のHPを30回復", action: () => { player.hp = Math.min(player.maxHp, player.hp + 30); document.getElementById('hp-text').innerText = player.hp; } }
+            ];
+
+            // シャッフルして3つ選ぶ
+            options.sort(() => 0.5 - Math.random());
+            for (let i = 0; i < 3; i++) {
+                let btn = document.createElement('button');
+                btn.className = 'choice-btn';
+                btn.innerText = options[i].text;
+                btn.onclick = () => {
+                    options[i].action();
+                    modal.style.display = 'none';
+                    gameState = 'playing';
+                    animate(); // ループ再開
+                };
+                container.appendChild(btn);
+            }
+            modal.style.display = 'block';
+        }
+
+        function gameOver() {
+            gameState = 'gameover';
+            document.getElementById('result-time').innerText = Math.floor(playTime / 60); // フレームから秒へ
+            document.getElementById('gameover-modal').style.display = 'block';
+        }
+
+        // --- 5. メインループ ---
+
+        function update() {
+            frameCount++;
+            playTime++;
+
+            // 敵の出現（時間経過で出現間隔が短くなる）
+            let spawnRate = Math.max(20, 100 - player.level * 5);
+            if (frameCount % spawnRate === 0) {
+                enemies.push(new Enemy());
+            }
+
+            // 更新と削除
+            activeWeapons.forEach(weapon => weapon.update());
+            
+            bullets.forEach(bullet => bullet.update());
+            bullets = bullets.filter(bullet => !bullet.markedForDeletion);
+            
+            enemies.forEach(enemy => enemy.update());
+            enemies = enemies.filter(enemy => !enemy.markedForDeletion);
+
+            checkCollisions();
+        }
+
+        function draw() {
+            // 背景クリア
+            ctx.fillStyle = '#111';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // 描画
+            activeWeapons.forEach(weapon => weapon.draw());
+            bullets.forEach(bullet => bullet.draw());
+            enemies.forEach(enemy => enemy.draw());
+        }
+
+        function animate() {
+            if (gameState === 'playing') {
+                update();
+                draw();
+                requestAnimationFrame(animate);
+            }
+        }
+
+        // 画面サイズ変更対応
+        window.addEventListener('resize', () => {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            player.baseY = canvas.height * 0.85;
+        });
+
+        // ゲーム開始
+        animate();
+
+    </script>
+</body>
+</html>
