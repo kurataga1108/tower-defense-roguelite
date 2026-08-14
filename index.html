@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Tower Defense Roguelite v1.22</title>
+    <title>Tower Defense Roguelite v1.23</title>
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&display=swap');
         
@@ -68,7 +68,7 @@
 
     <div id="title-modal" class="modal">
         <h1 style="color:#0ff; text-shadow:0 0 15px #0ff; font-family:'Orbitron', sans-serif; font-size:28px; margin:0 0 5px 0;">TOWER DEFENSE<br>ROGUELITE</h1>
-        <p style="color:#0a0; font-family:monospace; margin-bottom:30px; letter-spacing:2px;">Ver 1.22</p>
+        <p style="color:#0a0; font-family:monospace; margin-bottom:30px; letter-spacing:2px;">Ver 1.23</p>
         <button class="btn" onclick="showPrepScreen()">DEPLOYMENT (出撃準備)</button>
         <button class="btn" onclick="showRankingScreen()">RANKING (ランキング)</button>
     </div>
@@ -109,6 +109,7 @@
     </div>
 
     <script>
+        // --- 画面切り替え管理 ---
         function hideAllModals() {
             document.getElementById('title-modal').style.display = 'none';
             document.getElementById('prep-modal').style.display = 'none';
@@ -144,6 +145,7 @@
             document.getElementById('ranking-modal').style.display = 'block';
         }
 
+        // --- ランキングデータ管理 ---
         const RANKING_KEY = 'td_roguelite_rankings';
         function getRankings() { const data = localStorage.getItem(RANKING_KEY); return data ? JSON.parse(data) : []; }
         function saveRanking(name, time) {
@@ -153,6 +155,7 @@
             localStorage.setItem(RANKING_KEY, JSON.stringify(rankings));
         }
 
+        // --- サウンドエンジン ---
         let audioCtx; let isAudioReady = false;
         function initAudio() {
             if(isAudioReady) return;
@@ -196,6 +199,7 @@
             }, 250);
         }
 
+        // --- ゲーム本体処理 ---
         const canvas = document.getElementById('gameCanvas');
         const ctx = canvas.getContext('2d');
         canvas.width = window.innerWidth;
@@ -301,7 +305,6 @@
                 enemy.markedForDeletion = true; 
                 if(enemy.onDeath) enemy.onDeath(); 
                 
-                // ★ ボスの場合は確定レベルアップ、それ以外は設定された経験値を付与
                 if (enemy.isBoss) {
                     addExp(player.maxExp);
                 } else {
@@ -379,7 +382,14 @@
                 } else {
                     let vx = Math.cos(angle) * speed * this.bulletSpeed; let vy = Math.sin(angle) * speed * this.bulletSpeed;
                     if(this.typeId === 'explosion') bullets.push(new ExplosionBullet(this.x, this.y, vx*0.7, vy*0.7, this.damage, this.info.color, this.explosionScale));
-                    if(this.typeId === 'laser') bullets.push(new LaserBullet(this.x, this.y, vx*48.0, vy*48.0, this.damage, this.info.color));
+                    
+                    // ★ レーザーの発射速度を 30ピクセル/フレーム に固定
+                    if(this.typeId === 'laser') {
+                        let lx = Math.cos(angle) * 30 * this.bulletSpeed;
+                        let ly = Math.sin(angle) * 30 * this.bulletSpeed;
+                        bullets.push(new LaserBullet(this.x, this.y, lx, ly, this.damage, this.info.color));
+                    }
+                    
                     if(this.typeId === 'lightning') bullets.push(new LightningBullet(this.x, this.y, vx*2, vy*2, this.damage, this.info.color, this.chainScale));
                     if(this.typeId === 'blade') bullets.push(new BladeBullet(this.x, this.y, vx, vy, this.damage, this.info.color, this.bladeScale));
                 }
@@ -594,15 +604,13 @@
         class ZigzagEnemy extends BaseEnemy { constructor() { super(25 + player.level * 4, 0.8 + Math.random()*0.5, 14, '#fd0', 8); } moveLogic() { this.baseX += this.vx; this.baseY += this.vy; this.x = this.baseX + Math.cos(frameCount * 0.05) * 40; this.y = this.baseY; } drawShape() { ctx.beginPath(); ctx.moveTo(this.x, this.y - this.radius); ctx.lineTo(this.x + this.radius, this.y); ctx.lineTo(this.x, this.y + this.radius); ctx.lineTo(this.x - this.radius, this.y); ctx.fill(); } onDeath() { enemies.push(new MiniEnemy(this.x, this.y, -15)); enemies.push(new MiniEnemy(this.x, this.y, 15)); } }
         class MiniEnemy extends BaseEnemy { constructor(x, y, offset) { super(5 + player.level, 2.5, 6, '#ffa', 2); this.x = x + offset; this.y = y; let targetX = (canvas.width / 2) + (Math.random() * 80 - 40); let targetY = player.baseY; let angle = Math.atan2(targetY - this.y, targetX - this.x); this.vx = Math.cos(angle) * this.speed; this.vy = Math.sin(angle) * this.speed; } drawShape() { ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI*2); ctx.fill(); } }
         
-        // ★ エラー修正済みボスクラス
         class BossEnemy extends BaseEnemy { 
             constructor(spawnCount) { 
                 super(500 + player.level * 50 + spawnCount * 200, 0.3, 40, '#f00', 0); 
-                this.isBoss = true; // ★ ボス判定フラグを追加
+                this.isBoss = true; 
                 this.spawnCount = spawnCount; this.attackInterval = Math.max(60, 240 - (spawnCount * 30)); this.attackTimer = this.attackInterval; 
                 const warning = document.getElementById('boss-warning'); warning.style.display = 'block'; setTimeout(() => { warning.style.display = 'none'; }, 3000); 
             } 
-            // ※ エラーの元となっていた get expReward() { ... } を削除しました
             onDeath() { effects.push(new BossExplosionEffect(this.x, this.y)); } 
             update() { super.update(); if (!this.markedForDeletion && this.paralyzeTimer <= 0) { this.attackTimer--; if (this.attackTimer <= 0) { this.attack(); this.attackTimer = this.attackInterval; } } } 
             attack() { if (activeWeapons.length === 0) return; let targetWeapon = activeWeapons[Math.floor(Math.random() * activeWeapons.length)]; enemyBullets.push(new EnemyBullet(this.x, this.y, targetWeapon, this.spawnCount)); SE.bossShoot(); } 
@@ -631,7 +639,7 @@
 
                 enemies.forEach(enemy => {
                     if (bullet.markedForDeletion || enemy.markedForDeletion) return;
-                    let hitDist = enemy.radius + br;
+                    let hitDist = enemy.radius + (bullet instanceof LaserBullet ? br * 1.5 : br);
                     let hitDistSq = hitDist * hitDist;
                     let hit = false;
                     
@@ -642,7 +650,8 @@
                         let dx = bx - enemy.x; let dy = by - enemy.y;
                         if (dx*dx + dy*dy < hitDistSq) hit = true;
                         else {
-                            for(let i=0; i<bullet.history.length; i+=5) {
+                            // ★ 修正：i+=5 の間引きをやめて i++ に変更し、判定の隙間をなくす
+                            for(let i=0; i<bullet.history.length; i++) {
                                 let p = bullet.history[i];
                                 let pdx = p.x - enemy.x; let pdy = p.y - enemy.y;
                                 if(pdx*pdx + pdy*pdy < hitDistSq) { hit = true; break; }
@@ -657,7 +666,7 @@
 
                 enemyBullets.forEach(eb => {
                     if (bullet.markedForDeletion || eb.markedForDeletion) return;
-                    let hitDist = eb.radius + br;
+                    let hitDist = eb.radius + (bullet instanceof LaserBullet ? br * 1.5 : br);
                     let hitDistSq = hitDist * hitDist;
                     let hit = false;
                     
@@ -668,7 +677,8 @@
                         let dx = bx - eb.x; let dy = by - eb.y;
                         if (dx*dx + dy*dy < hitDistSq) hit = true;
                         else {
-                            for(let i=0; i<bullet.history.length; i+=5) {
+                            // ★ 修正：こちらも i++ に変更
+                            for(let i=0; i<bullet.history.length; i++) {
                                 let p = bullet.history[i];
                                 let pdx = p.x - eb.x; let pdy = p.y - eb.y;
                                 if(pdx*pdx + pdy*pdy < hitDistSq) { hit = true; break; }
