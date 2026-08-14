@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Tower Defense Roguelite v1.23</title>
+    <title>Tower Defense Roguelite v1.24</title>
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&display=swap');
         
@@ -68,7 +68,7 @@
 
     <div id="title-modal" class="modal">
         <h1 style="color:#0ff; text-shadow:0 0 15px #0ff; font-family:'Orbitron', sans-serif; font-size:28px; margin:0 0 5px 0;">TOWER DEFENSE<br>ROGUELITE</h1>
-        <p style="color:#0a0; font-family:monospace; margin-bottom:30px; letter-spacing:2px;">Ver 1.23</p>
+        <p style="color:#0a0; font-family:monospace; margin-bottom:30px; letter-spacing:2px;">Ver 1.24</p>
         <button class="btn" onclick="showPrepScreen()">DEPLOYMENT (出撃準備)</button>
         <button class="btn" onclick="showRankingScreen()">RANKING (ランキング)</button>
     </div>
@@ -109,7 +109,6 @@
     </div>
 
     <script>
-        // --- 画面切り替え管理 ---
         function hideAllModals() {
             document.getElementById('title-modal').style.display = 'none';
             document.getElementById('prep-modal').style.display = 'none';
@@ -145,7 +144,6 @@
             document.getElementById('ranking-modal').style.display = 'block';
         }
 
-        // --- ランキングデータ管理 ---
         const RANKING_KEY = 'td_roguelite_rankings';
         function getRankings() { const data = localStorage.getItem(RANKING_KEY); return data ? JSON.parse(data) : []; }
         function saveRanking(name, time) {
@@ -155,7 +153,6 @@
             localStorage.setItem(RANKING_KEY, JSON.stringify(rankings));
         }
 
-        // --- サウンドエンジン ---
         let audioCtx; let isAudioReady = false;
         function initAudio() {
             if(isAudioReady) return;
@@ -199,7 +196,6 @@
             }, 250);
         }
 
-        // --- ゲーム本体処理 ---
         const canvas = document.getElementById('gameCanvas');
         const ctx = canvas.getContext('2d');
         canvas.width = window.innerWidth;
@@ -343,6 +339,7 @@
                 this.explosionScale = 1.0; this.chainScale = 1.0; this.bladeScale = 1.0;     
                 this.optionCount = 1; this.optionAngle = 0; this.stunTimer = 0; 
                 this.pierceCount = 1; 
+                this.laserRadius = 15; // ★ レーザー初期半径
                 
                 if(typeId === 'basic') { this.fireRate = 20; this.damage = 15; }
                 if(typeId === 'explosion') { this.fireRate = 90; this.damage = 30; }
@@ -383,11 +380,11 @@
                     let vx = Math.cos(angle) * speed * this.bulletSpeed; let vy = Math.sin(angle) * speed * this.bulletSpeed;
                     if(this.typeId === 'explosion') bullets.push(new ExplosionBullet(this.x, this.y, vx*0.7, vy*0.7, this.damage, this.info.color, this.explosionScale));
                     
-                    // ★ レーザーの発射速度を 30ピクセル/フレーム に固定
+                    // ★ レーザーは設定された半径（laserRadius）を渡す
                     if(this.typeId === 'laser') {
                         let lx = Math.cos(angle) * 30 * this.bulletSpeed;
                         let ly = Math.sin(angle) * 30 * this.bulletSpeed;
-                        bullets.push(new LaserBullet(this.x, this.y, lx, ly, this.damage, this.info.color));
+                        bullets.push(new LaserBullet(this.x, this.y, lx, ly, this.damage, this.info.color, this.laserRadius));
                     }
                     
                     if(this.typeId === 'lightning') bullets.push(new LightningBullet(this.x, this.y, vx*2, vy*2, this.damage, this.info.color, this.chainScale));
@@ -467,12 +464,13 @@
         class ExplosionBullet extends Bullet { constructor(x,y,vx,vy,dmg,col, scale){ super(x,y,vx,vy,dmg,col); this.scale = scale; this.radius = 6; } onHit(enemy) { SE.explosion(); effects.push(new ExplosionEffect(this.x, this.y, 80 * this.scale, this.damage)); this.markedForDeletion = true; } }
         
         class LaserBullet extends Bullet { 
-            constructor(x, y, vx, vy, dmg, col) { 
+            // ★ 半径を可変に
+            constructor(x, y, vx, vy, dmg, col, radius) { 
                 super(x, y, vx, vy, dmg, col); this.bounces = 3; 
                 this.hitEnemies = new Map(); 
                 this.history = []; this.historyLength = 240; 
                 this.life = 60; this.isMoving = true;
-                this.radius = 20;
+                this.radius = radius;
             } 
             update() { 
                 this.life--;
@@ -490,18 +488,24 @@
                 if(this.history.length === 0) return; 
                 ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round'; 
                 let alpha = this.life / 60; 
-                ctx.strokeStyle = this.color; ctx.globalAlpha = 0.6 * alpha; ctx.lineWidth = 32; 
+                
+                // ★ radius に応じて描画サイズが変化
+                ctx.strokeStyle = this.color; ctx.globalAlpha = 0.6 * alpha; ctx.lineWidth = this.radius * 2; 
                 ctx.beginPath(); ctx.moveTo(this.history[0].x, this.history[0].y); 
                 for(let p of this.history) ctx.lineTo(p.x, p.y); 
                 ctx.stroke(); 
-                ctx.strokeStyle = '#fff'; ctx.globalAlpha = 1.0 * alpha; ctx.lineWidth = 12; 
+                
+                ctx.strokeStyle = '#fff'; ctx.globalAlpha = 1.0 * alpha; ctx.lineWidth = Math.max(2, this.radius * 0.6); 
                 ctx.beginPath(); ctx.moveTo(this.history[0].x, this.history[0].y); 
                 for(let p of this.history) ctx.lineTo(p.x, p.y); 
                 ctx.stroke(); 
-                ctx.strokeStyle = '#fff'; ctx.globalAlpha = 0.8 * alpha; ctx.lineWidth = 4;
+                
+                ctx.strokeStyle = '#fff'; ctx.globalAlpha = 0.8 * alpha; ctx.lineWidth = Math.max(1, this.radius * 0.2);
                 ctx.beginPath(); ctx.moveTo(this.history[0].x, this.history[0].y);
                 for(let i = 0; i < this.history.length; i += 2) { 
-                    let p = this.history[i]; let jitterX = (Math.random() - 0.5) * 30; let jitterY = (Math.random() - 0.5) * 30;
+                    let p = this.history[i]; 
+                    let jitterX = (Math.random() - 0.5) * this.radius * 1.5; 
+                    let jitterY = (Math.random() - 0.5) * this.radius * 1.5;
                     ctx.lineTo(p.x + jitterX, p.y + jitterY);
                 }
                 ctx.stroke();
@@ -509,7 +513,8 @@
             } 
             onHit(enemy) { 
                 let lastHit = this.hitEnemies.get(enemy) || -999;
-                if(frameCount - lastHit >= 12) { damageEnemy(enemy, this.damage); this.hitEnemies.set(enemy, frameCount); }
+                // ★ 18フレーム（0.3秒）に1回のヒットに変更
+                if(frameCount - lastHit >= 18) { damageEnemy(enemy, this.damage); this.hitEnemies.set(enemy, frameCount); }
             } 
         }
         
@@ -650,7 +655,7 @@
                         let dx = bx - enemy.x; let dy = by - enemy.y;
                         if (dx*dx + dy*dy < hitDistSq) hit = true;
                         else {
-                            // ★ 修正：i+=5 の間引きをやめて i++ に変更し、判定の隙間をなくす
+                            // ★ 修正：隙間をなくしてすべて判定
                             for(let i=0; i<bullet.history.length; i++) {
                                 let p = bullet.history[i];
                                 let pdx = p.x - enemy.x; let pdy = p.y - enemy.y;
@@ -677,7 +682,7 @@
                         let dx = bx - eb.x; let dy = by - eb.y;
                         if (dx*dx + dy*dy < hitDistSq) hit = true;
                         else {
-                            // ★ 修正：こちらも i++ に変更
+                            // ★ 修正：隙間をなくしてすべて判定
                             for(let i=0; i<bullet.history.length; i++) {
                                 let p = bullet.history[i];
                                 let pdx = p.x - eb.x; let pdy = p.y - eb.y;
@@ -693,7 +698,7 @@
                         let canDamage = true;
                         if (bullet instanceof LaserBullet) {
                             let lastHit = bullet.hitEnemies.get(eb) || -999;
-                            if(frameCount - lastHit >= 12) { bullet.hitEnemies.set(eb, frameCount); } 
+                            if(frameCount - lastHit >= 18) { bullet.hitEnemies.set(eb, frameCount); } 
                             else { canDamage = false; }
                         }
 
@@ -729,7 +734,13 @@
             activeWeapons.forEach(w => {
                 pool.push({ text: `【UPGRADE】${w.info.name} Lv${w.level + 1}<br>ダメージUP`, action: () => { w.level++; w.damage += Math.max(1, Math.floor(w.damage * 0.4)); } });
                 pool.push({ text: `【UPGRADE】${w.info.name} Lv${w.level + 1}<br>連射速度UP`, action: () => { w.level++; w.fireRate = Math.max(5, Math.floor(w.fireRate * 0.8)); } });
-                pool.push({ text: `【UPGRADE】${w.info.name} Lv${w.level + 1}<br>弾速UP`, action: () => { w.level++; w.bulletSpeed += 0.3; } });
+                
+                // ★ レーザー専用：弾速UPを「ヒット半径UP」に変更
+                if (w.typeId === 'laser') {
+                    pool.push({ text: `【UPGRADE】${w.info.name} Lv${w.level + 1}<br>ヒット半径UP`, action: () => { w.level++; w.laserRadius += 2; } });
+                } else {
+                    pool.push({ text: `【UPGRADE】${w.info.name} Lv${w.level + 1}<br>弾速UP`, action: () => { w.level++; w.bulletSpeed += 0.3; } });
+                }
                 
                 if (w.typeId === 'basic') {
                     pool.push({ text: `【SPECIAL】${w.info.name} Lv${w.level + 1}<br>弾数UP (並行射撃)`, action: () => { w.level++; w.bulletCount++; } });
